@@ -70,9 +70,9 @@ db.decision_logs.find({next_step: "human_review"}).sort({created_at: -1})
 corepack pnpm --dir frontend build
 ```
 
-Tests require PostgreSQL and MongoDB. They use mock extraction even if Groq is configured. They cover the eight cases, concurrent allocation, duplicate events, opt-out, failures, MongoDB delivery and manual resolution. See the [test report](docs/test-report.md), [integration design](docs/integration.md), [demo script](docs/demo-script.md), [captioned demo video](docs/demo.mp4), and [interview guide](docs/interview.md). The ten validated bilingual examples are in `data/training_examples.jsonl`. No training is performed.
+Tests require PostgreSQL and MongoDB. They use mock extraction even if Groq is configured. They cover the eight cases, concurrent allocation, duplicate events, opt-out, failures, MongoDB delivery and manual resolution. See the [test report](docs/test-report.md), [integration design](docs/integration.md), [demo script](docs/demo-script.md), and [interview guide](docs/interview.md). The ten validated bilingual examples are in `data/training_examples.jsonl`. No training is performed.
 
-The video uses screenshots captured from the running dashboard with timed captions and has no narration. To recapture it, install Playwright and ffmpeg, start the app with a fresh seed, then run `.venv/bin/python scripts/demo_capture.py`. Use `--chrome` to select a Chrome executable. The capture changes demo records.
+The final narrated demo video will be provided separately via Google Drive.
 
 ## API and limitations
 
