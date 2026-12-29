@@ -50,12 +50,9 @@ async function streamCall(body, onStage) {
   return result;
 }
 const time = value => new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',hour:'numeric',minute:'2-digit'}).format(new Date(value));
-const tomorrow = () => {
-  const parts = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
-  const get = key => parts.find(p=>p.type===key).value;
-  const date = new Date(Date.UTC(+get('year'),+get('month')-1,+get('day')+1,12));
-  return new Intl.DateTimeFormat('en-IN',{timeZone:'UTC',weekday:'short',day:'numeric',month:'short',year:'numeric'}).format(date);
-};
+const scheduleDate = value => value ? new Intl.DateTimeFormat('en-IN',{
+  timeZone:'Asia/Kolkata',weekday:'short',day:'numeric',month:'short',year:'numeric'
+}).format(new Date(value)) : 'Demo schedule';
 const samples = ['7','no answer','Actually, I will not be home','Come sometime after lunch, maybe','Please reschedule to 9 AM','There is a burning smell from the appliance','How much will the repair cost?','Do not call me again','What is the inspection fee?','मुझे दोपहर 3 बजे चाहिए'];
 function Pill({children}) { const s=String(children); return <span className={'pill '+(['human_review','urgent','reschedule_needed'].includes(s)?'amber':['blocked','cancelled','opt_out'].includes(s)?'mutedpill':'')}>{s.replaceAll('_',' ')}</span>; }
 function Panel({title, sub, children, action}) {return <section className="panel"><div className="panelhead"><div><h2>{title}</h2>{sub&&<p>{sub}</p>}</div>{action}</div>{children}</section>;}
@@ -99,14 +96,14 @@ function App() {
   return <div className="shell"><aside><div className="brand"><span className="brandmark">R</span><div><strong>RepairFlow</strong><small>AI WORKSPACE</small></div></div>
     <div className="navlabel">WORKSPACE</div><nav>{links.map(([label,icon])=><button key={label} className={page===label?'active':''} onClick={()=>navigate(label)}><Icon name={icon}/>{label}</button>)}</nav>
     <div className="asidefoot"><span className="online"/> Local simulation<small>Synthetic data only</small></div></aside>
-    <main><div className="topbar"><span>Workspace / <b>{page}</b></span><div className="topactions"><span className="date">{tomorrow()} · Tomorrow</span>{demoToken&&<button className="secondary" onClick={()=>{sessionStorage.removeItem('repairflow-demo-token');demoToken='';location.reload();}}>Lock workspace</button>}</div></div>
+    <main><div className="topbar"><span>Workspace / <b>{page}</b></span><div className="topactions"><span className="date">{scheduleDate(schedule[0]?.starts_at)}</span>{demoToken&&<button className="secondary" onClick={()=>{sessionStorage.removeItem('repairflow-demo-token');demoToken='';location.reload();}}>Lock workspace</button>}</div></div>
     <div className="content"><div className="heading"><div className="eyebrow">SHRAMII · REPAIR OPERATIONS</div><h1>{page}</h1>
-    <p>{({'Overview':'Tomorrow’s visits and technician workload at a glance.','Call simulator':'Simulate a customer response and inspect the decision.','Agent workflow':'Inspect the stages and structured output from your latest run.','Technician schedule':'Live assignments and waiting-list status.','Human review':'Resolve requests that need a person to make the decision.','Test scenarios':'Run the eight assignment cases against isolated database schemas.','Database evidence':'Inspect the live PostgreSQL query and MongoDB documents.'})[page]}</p></div>
+    <p>{({'Overview':'Scheduled visits and technician workload at a glance.','Call simulator':'Simulate a customer response and inspect the decision.','Agent workflow':'Inspect the stages and structured output from your latest run.','Technician schedule':'Live assignments and waiting-list status.','Human review':'Resolve requests that need a person to make the decision.','Test scenarios':'Run the eight assignment cases against isolated database schemas.','Database evidence':'Inspect the live PostgreSQL query and MongoDB documents.'})[page]}</p></div>
     {error&&<div className="error" role="alert">{error} {pendingRequest&&<button className="secondary" disabled={busy} onClick={()=>runCall(pendingRequest)}>Retry same event</button>}</div>}
     {page==='Overview'&&<>
       <div className="metrics">{[['Scheduled visits',data?.visits,'calendar'],['Technicians',data?.technicians.length,'person'],['Waiting customers',data?.waiting.filter(w=>w.status==='waiting').length,'flow'],['Human review',data?.reviews,'check']].map(([label,n,icon])=><div className="metric" key={label}><div className="metricicon"><Icon name={icon}/></div><strong>{n??'—'}</strong><small>{label}</small></div>)}</div>
       <Panel title="Visit status" sub="Current records in PostgreSQL">{data?.status_counts.map(x=><div className="statusrow" key={x.status}><Pill>{x.status}</Pill><b>{x.count}</b></div>)}</Panel>
-      <Panel title="Technician schedule" sub="Tomorrow’s assignments by technician" action={<button className="secondary" onClick={()=>navigate('Technician schedule')}>View schedule →</button>}>{scheduleTable}</Panel>
+      <Panel title="Technician schedule" sub="Assignments by technician" action={<button className="secondary" onClick={()=>navigate('Technician schedule')}>View schedule →</button>}>{scheduleTable}</Panel>
       <Panel title="Start a simulation" sub="Choose a customer and send a keypad or text response." action={<button className="primary" onClick={()=>navigate('Call simulator')}>Open simulator →</button>}/></>}
     {page==='Call simulator'&&<><Panel title="Customer response" sub="Press a key or enter a Hindi or English message.">
       <label>Visit / customer<select value={visit} onChange={e=>setVisit(e.target.value)}>{data?.customers.map(c=><option value={c.visit_id} key={c.visit_id}>{c.name} · {c.visit_id} · {c.status}{c.opted_out?' · opted out':''}</option>)}</select></label>
@@ -117,7 +114,7 @@ function App() {
     {page==='Agent workflow'&&<><Panel title="Execution timeline" action={<button className="secondary" onClick={()=>navigate('Call simulator')}>Simulate call</button>}>{timeline}</Panel>
       <Panel title="Structured JSON"><pre>{latest?JSON.stringify(latest.details,null,2):'No run yet.'}</pre></Panel>
       {latest&&<Panel title="Run history">{history.map(h=><div className="statusrow" key={h.event_id}><span>{h.visit_id} · {h.reason}</span><Pill>{h.next_step}</Pill></div>)}</Panel>}</>}
-    {page==='Technician schedule'&&<><Panel title="Tomorrow’s schedule" sub="Changes appear after each committed decision.">{scheduleTable}</Panel>
+    {page==='Technician schedule'&&<><Panel title="Technician schedule" sub="Changes appear after each committed decision.">{scheduleTable}</Panel>
       <Panel title="Waiting list">{data?.waiting.map(w=><div className="statusrow" key={w.id}><span>{w.priority}. {w.name}</span><Pill>{w.status}</Pill></div>)}</Panel></>}
     {page==='Human review'&&<Panel title="Open reviews" sub="Every resolution is recorded as a new event.">{!reviews.length&&<p className="empty">No open reviews.</p>}
       {reviews.map(r=><div className="review" key={r.event_id}><Pill>human_review</Pill><h3>{r.visit_id} · {r.reason}</h3><p>{r.transcript}</p>

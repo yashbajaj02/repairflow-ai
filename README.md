@@ -25,7 +25,7 @@ corepack pnpm --dir frontend install --frozen-lockfile
 ./scripts/dev.sh
 ```
 
-Use a dedicated local database. To restore the initial 10 visits, 3 technicians and 4 waiting customers, stop the app and run `./scripts/reset.sh --yes`. This deletes RepairFlow data in the configured databases. Tomorrow is calculated in Asia/Kolkata when seeded. Reset after the date changes.
+Use a dedicated local database. To restore the initial 10 visits, 3 technicians and 4 waiting customers, stop the app and run `./scripts/reset.sh --yes`. This deletes RepairFlow data in the configured databases. The seed uses the next day in Asia/Kolkata. The synthetic schedule remains usable after that date.
 
 ## Model and tracing
 

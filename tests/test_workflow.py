@@ -3,7 +3,8 @@ from contextvars import copy_context
 from uuid import uuid4
 from unittest.mock import patch
 import pytest
-from backend.db import connection, flush_outbox, mongo
+from backend.db import connection, flush_outbox, mongo, isolated_schema
+from backend.seed import seed
 from backend.workflow import workflow
 from backend.scenarios import CASES, run_case
 from backend.agents import Details, mock_extract
@@ -61,6 +62,24 @@ def test_full_slot_retains_original(seeded):
     with connection() as conn:
         assert conn.execute("SELECT slot_id FROM schedule WHERE visit_id='v1'").fetchone()["slot_id"] == "s1-9"
         assert conn.execute("SELECT count(*) n FROM waiting_list WHERE status='waiting'").fetchone()["n"] == 4
+
+
+def test_demo_schedule_remains_usable_after_seed_day(monkeypatch):
+    from datetime import datetime
+    from backend.queries import SCHEDULE_QUERY
+
+    class PastDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2020, 1, 1, tzinfo=tz)
+
+    monkeypatch.setattr("backend.seed.datetime", PastDateTime)
+    with isolated_schema():
+        seed()
+        with connection() as conn:
+            assert len(conn.execute(SCHEDULE_QUERY).fetchall()) == 10
+        assert invoke("Please reschedule to 2 PM")["next_step"] == "rescheduled"
+        assert invoke("Please reschedule to 9 AM", visit="v2")["next_step"] == "human_review"
 
 
 def test_negated_cancellation_never_releases_slot(seeded):

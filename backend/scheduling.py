@@ -130,10 +130,10 @@ def apply_decision(state):
                   SELECT s.id AS slot_id,s.technician_id,s.starts_at FROM slots s
                   LEFT JOIN schedule a ON a.slot_id=s.id
                   WHERE a.slot_id IS NULL AND (s.starts_at AT TIME ZONE 'Asia/Kolkata')::date =
-                    (now() AT TIME ZONE 'Asia/Kolkata')::date + 1
+                    (%s::timestamptz AT TIME ZONE 'Asia/Kolkata')::date
                     AND to_char(s.starts_at AT TIME ZONE 'Asia/Kolkata','HH24:MI')=%s
                   ORDER BY (s.technician_id=%s) DESC,s.technician_id LIMIT 1
-                """, (preferred, slot["technician_id"])).fetchone()
+                """, (slot["starts_at"], preferred, slot["technician_id"])).fetchone()
                 if available:
                     conn.execute("DELETE FROM schedule WHERE visit_id=%s", (visit,))
                     conn.execute("INSERT INTO schedule VALUES (%s,%s,%s,%s)",
@@ -146,8 +146,8 @@ def apply_decision(state):
                       SELECT DISTINCT to_char(s.starts_at AT TIME ZONE 'Asia/Kolkata','HH24:MI') AS time
                       FROM slots s LEFT JOIN schedule a ON a.slot_id=s.id
                       WHERE a.slot_id IS NULL AND (s.starts_at AT TIME ZONE 'Asia/Kolkata')::date =
-                        (now() AT TIME ZONE 'Asia/Kolkata')::date + 1 ORDER BY time
-                    """).fetchall()
+                        (%s::timestamptz AT TIME ZONE 'Asia/Kolkata')::date ORDER BY time
+                    """, (slot["starts_at"],)).fetchall()
                     alternatives = [r["time"] for r in rows]
                     reason, message = "Requested slot is full or unavailable", "That time is unavailable. Please choose an alternative."
         stages = state["stages"] + (["human_review"] if step == "human_review" else [])

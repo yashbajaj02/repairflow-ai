@@ -19,6 +19,8 @@ The scenario runner executed each case against a fresh PostgreSQL schema with th
 
 ## Additional checks
 
+The latest deployment-preparation run passed 32 pytest tests and the Vite production build. It also checks cloud configuration validation, durable access limits and schedule behavior after the seed date. Cloud database verification remains a separate deployment step.
+
 The pytest suite checks cancellation and promotion, rescheduling, a single-slot concurrent race, duplicate event replay and conflicts, opt-out enforcement, timeout and invalid extraction handling, MongoDB delivery and retry, manual resolution, structured output validation and JSONL schema validity.
 
 The final run of `.venv/bin/python -m pytest -q` passed 26 tests. These include checks that a negated cancellation and an invented model time cannot release or allocate a slot. The streaming endpoint is tested for actual graph stages, replay and conflicts. The dashboard was built with `corepack pnpm --dir frontend build` and exercised in Chrome through the call, schedule, review, scenario and evidence screens. The captioned demo was captured from the running app and verified as 180 seconds with ffprobe.
