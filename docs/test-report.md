@@ -21,7 +21,7 @@ The scenario runner executed each case against a fresh PostgreSQL schema with th
 
 The pytest suite checks cancellation and promotion, rescheduling, a single-slot concurrent race, duplicate event replay and conflicts, opt-out enforcement, timeout and invalid extraction handling, MongoDB delivery and retry, manual resolution, structured output validation and JSONL schema validity.
 
-Run `.venv/bin/python -m pytest -q` with both databases running. The dashboard was built with `corepack pnpm --dir frontend build` and exercised in Chrome through the call, schedule, review, scenario and evidence screens. The captioned demo was captured from the running app and verified as 180 seconds with ffprobe.
+The final run of `.venv/bin/python -m pytest -q` passed 25 tests. These include checks that a negated cancellation and an invented model time cannot release or allocate a slot. The dashboard was built with `corepack pnpm --dir frontend build` and exercised in Chrome through the call, schedule, review, scenario and evidence screens. The captioned demo was captured from the running app and verified as 180 seconds with ffprobe.
 
 Both local database processes were restarted after writing demo records. The API returned 10 schedule rows and existing MongoDB handoff documents after restart. A simulated MongoDB outage retained the event in the outbox and replay delivered it on recovery.
 

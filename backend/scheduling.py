@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 from .db import connection
+from .agents import explicit_cancel, mock_extract
 
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -92,11 +93,14 @@ def apply_decision(state):
         elif intent == "ambiguous":
             reason, message = "No specific time provided", "Please choose a specific time. A human can help."
         elif intent == "cancel":
-            if slot:
-                conn.execute("DELETE FROM schedule WHERE visit_id=%s", (visit,))
-                conn.execute("UPDATE visits SET status='cancelled' WHERE id=%s", (visit,))
-                promoted = promote(conn, slot)
-            step, reason, message = "cancelled", "Visit cancelled; freed slot offered to waiting list", "Your visit is cancelled."
+            if state.get("manual_action") != "cancel" and text.strip() != "2" and not explicit_cancel(text):
+                reason, message = "Cancellation needs explicit confirmation", "Please confirm whether you want to cancel."
+            else:
+                if slot:
+                    conn.execute("DELETE FROM schedule WHERE visit_id=%s", (visit,))
+                    conn.execute("UPDATE visits SET status='cancelled' WHERE id=%s", (visit,))
+                    promoted = promote(conn, slot)
+                step, reason, message = "cancelled", "Visit cancelled; freed slot offered to waiting list", "Your visit is cancelled."
         elif intent == "confirm":
             if slot and v["status"] in ("booked", "confirmed", "reschedule_needed"):
                 conn.execute("UPDATE visits SET status='confirmed' WHERE id=%s", (visit,))
@@ -117,6 +121,8 @@ def apply_decision(state):
                 if slot and intent == "reschedule":
                     conn.execute("UPDATE visits SET status='reschedule_needed' WHERE id=%s", (visit,))
                 reason, message = "Specific time required", "Please share a specific time, appliance problem and landmark."
+            elif mock_extract(text).preferred_time != preferred:
+                reason, message = "Requested time could not be verified in the response", "Please confirm the specific time."
             elif not slot:
                 reason, message = "No active slot to reschedule", "A human will help arrange a visit."
             else:

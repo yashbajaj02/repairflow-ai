@@ -44,6 +44,13 @@ def safety_intent(text):
     return None
 
 
+def explicit_cancel(text):
+    s = text.lower()
+    if any(x in s for x in ("don't cancel", "do not cancel", "not cancel", "रद्द मत", "रद्द नहीं")):
+        return False
+    return any(x in s for x in ("cancel", "रद्द"))
+
+
 def mock_extract(text, hint=None):
     s = text.lower()
     hi = bool(re.search(r"[\u0900-\u097f]", text))

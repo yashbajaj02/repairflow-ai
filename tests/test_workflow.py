@@ -63,6 +63,19 @@ def test_full_slot_retains_original(seeded):
         assert conn.execute("SELECT count(*) n FROM waiting_list WHERE status='waiting'").fetchone()["n"] == 4
 
 
+def test_negated_cancellation_never_releases_slot(seeded):
+    assert invoke("Please do not cancel my visit")["next_step"] == "human_review"
+    with connection() as conn:
+        assert conn.execute("SELECT visit_id FROM schedule WHERE visit_id='v1'").fetchone()
+
+
+def test_invented_model_time_never_allocates(seeded):
+    with patch("backend.workflow.extract", return_value=Details(intent="reschedule", language="en", preferred_time="14:00")):
+        assert invoke("Please move my visit sometime")["next_step"] == "human_review"
+    with connection() as conn:
+        assert conn.execute("SELECT slot_id FROM schedule WHERE visit_id='v1'").fetchone()["slot_id"] == "s1-9"
+
+
 def test_concurrent_same_slot(seeded):
     contexts = [copy_context(), copy_context()]
     with ThreadPoolExecutor(max_workers=2) as pool:
