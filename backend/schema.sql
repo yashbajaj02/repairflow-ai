@@ -37,3 +37,6 @@ CREATE TABLE IF NOT EXISTS review_items (
   visit_id text NOT NULL REFERENCES visits, reason text NOT NULL,
   resolved_by text REFERENCES call_responses
 );
+CREATE TABLE IF NOT EXISTS usage_limits (
+  bucket text PRIMARY KEY, count integer NOT NULL, expires_at timestamptz NOT NULL
+);

@@ -1,0 +1,10 @@
+{
+  "services": {
+    "web": {"root": "frontend/"},
+    "api": {"root": ".", "entrypoint": "backend.vercel_app:app"}
+  },
+  "rewrites": [
+    {"source": "/api/(.*)", "destination": {"service": "api"}},
+    {"source": "/(.*)", "destination": {"service": "web"}}
+  ]
+}

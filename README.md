@@ -2,6 +2,8 @@
 
 Yash Bajaj's Shramii AI/ML internship assignment. RepairFlow simulates customer calls for a fictional appliance repair company. A LangGraph workflow collects responses, validates details, makes scheduling decisions and routes exceptions to a human.
 
+For cloud setup and access controls, see the [Vercel deployment guide](docs/vercel-deployment.md). A live URL will be added after the deployed API and database workflow are verified.
+
 ## Run on Linux
 
 Prerequisites are Python 3.12 via [uv](https://docs.astral.sh/uv/), Node.js 20.19+ or 22.12+, Corepack, and Docker with Compose. PostgreSQL and MongoDB can also be provided locally through `.env`.
@@ -78,6 +80,6 @@ The final narrated demo video will be provided separately via Google Drive.
 
 `POST /api/calls` accepts `visit_id`, `text` and an optional `event_id`. The same payload sent to `POST /api/calls/stream` returns a stream of stage and result events. Reuse the same event ID and content on retries. Reusing an ID with different content returns 409 on the JSON endpoint or an error event on the stream. `GET /api/overview`, `/api/schedule`, `/api/reviews` and `/api/evidence` expose the current view. `POST /api/reviews/{event_id}/resolve` accepts an action and note. `POST /api/scenarios` runs the cases and `POST /api/logs/flush` retries delivery.
 
-This is a local text simulation. It has no telephony, authentication or production deployment. The scheduler uses one-hour slots for a single day, and a transaction-level advisory lock serializes mutations. Production authentication, consent policy and deployment controls are described in the integration design.
+This is a text simulation. Cloud deployments require a shared demo token and apply durable request limits. The scheduler uses one-hour slots for a single day, and a transaction-level advisory lock serializes mutations. Production authentication and consent policy are described in the integration design.
 
 Author Yash Bajaj · GitHub [yashbajaj02](https://github.com/yashbajaj02)

@@ -1,5 +1,5 @@
 from uuid import uuid4
-from .db import isolated_schema
+from .db import isolated_schema, scenario_schema
 from .seed import seed
 from .workflow import workflow
 from .agents import offline_extraction
@@ -29,3 +29,16 @@ def run_case(case):
 
 def run_all():
     return [run_case(case) for case in CASES]
+
+
+def run_cloud_all():
+    results = []
+    with scenario_schema(), offline_extraction():
+        for title, inputs, expected in CASES:
+            seed(reset=True, clear_mongo=False, migrate_schema=False)
+            runs = [workflow.invoke({"event_id": str(uuid4()), "visit_id": "v1", "text": text})["result"]
+                    for text in inputs]
+            actual = runs[-1]["next_step"]
+            results.append({"case": title, "expected": expected, "actual": actual, "passed": actual == expected,
+                            "reason": runs[-1]["reason"], "results": runs})
+    return results

@@ -4,8 +4,9 @@ import json
 from uuid import uuid4
 from typing import Literal
 from fastapi import FastAPI, HTTPException
+from fastapi import Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import StreamingResponse, JSONResponse
 from pydantic import BaseModel, Field
 from pymongo.errors import PyMongoError
 from psycopg import OperationalError
@@ -14,11 +15,18 @@ from .seed import seed
 from .queries import SCHEDULE_QUERY, HUMAN_HANDOFF_QUERY
 from .scheduling import existing_event, EventConflict, UnknownVisit
 from .workflow import workflow
-from .scenarios import run_all
+from .scenarios import run_all, run_cloud_all
+from .config import CLOUD_MODE, DEMO_ACCESS_TOKEN, CLOUD_DATABASES_CONFIGURED
+from .security import authorized, request_limit, consume, LimitExceeded
+from datetime import datetime, timedelta, timezone
 
 
 @asynccontextmanager
 async def lifespan(app):
+    if CLOUD_MODE:
+        # Provision once with backend.cloud_setup. Functions must not run a daemon.
+        yield
+        return
     seed()
     async def deliver_pending():
         while True:
@@ -38,9 +46,55 @@ async def lifespan(app):
             pass
 
 
-app = FastAPI(title="RepairFlow AI", lifespan=lifespan)
-app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
-                   allow_methods=["GET", "POST"], allow_headers=["Content-Type"])
+app = FastAPI(title="RepairFlow AI", lifespan=lifespan,
+              docs_url=None if CLOUD_MODE else "/docs",
+              redoc_url=None if CLOUD_MODE else "/redoc",
+              openapi_url=None if CLOUD_MODE else "/openapi.json")
+if not CLOUD_MODE:
+    app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+                       allow_methods=["GET", "POST"], allow_headers=["Content-Type", "X-Demo-Token"])
+
+
+@app.middleware("http")
+async def protect_cloud(request: Request, call_next):
+    path = request.url.path
+    if CLOUD_MODE and path not in ("/api/health", "/api/session"):
+        if request.headers.get("content-length", "").isdigit() and int(request.headers["content-length"]) > 16384:
+            return JSONResponse({"detail": "Request too large"}, status_code=413)
+        if len(DEMO_ACCESS_TOKEN) < 32:
+            return JSONResponse({"detail": "Demo access is not configured"}, status_code=503)
+        if not authorized(request.headers.get("x-demo-token", "")):
+            return JSONResponse({"detail": "Demo access required"}, status_code=401)
+        if not CLOUD_DATABASES_CONFIGURED:
+            return JSONResponse({"detail": "Cloud demo databases are not configured"}, status_code=503)
+        # Vercel supplies this header. The global limit also applies if a client IP changes.
+        client = request.headers.get("x-vercel-forwarded-for", "unknown").split(",")[0].strip()
+        try:
+            await asyncio.to_thread(request_limit, client)
+            if path == "/api/scenarios":
+                now = datetime.now(timezone.utc)
+                await asyncio.to_thread(consume, "scenarios:" + now.strftime("%Y%m%d%H%M"),
+                                        2, now + timedelta(minutes=2))
+        except LimitExceeded:
+            return JSONResponse({"detail": "Demo request limit reached. Try again later."}, status_code=429,
+                                headers={"Retry-After": "60"})
+        except OperationalError:
+            return JSONResponse({"detail": "Demo database unavailable"}, status_code=503)
+    response = await call_next(request)
+    if path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.get("/api/health")
+def health():
+    return {"service": "repairflow", "status": "ok"}
+
+
+@app.get("/api/session")
+def session(request: Request):
+    return {"protected": CLOUD_MODE,
+            "authorized": not CLOUD_MODE or authorized(request.headers.get("x-demo-token", ""))}
 
 
 class CallInput(BaseModel):
@@ -71,8 +125,10 @@ def execute(payload, **extra):
 
 def deliver(result):
     try:
-        flush_outbox()
-        return {**result, "log_delivery": "delivered"}
+        flush_outbox(limit=3 if CLOUD_MODE else 20)
+        with connection() as conn:
+            row = conn.execute("SELECT delivered FROM outbox WHERE event_id=%s", (result["event_id"],)).fetchone()
+        return {**result, "log_delivery": "delivered" if row and row["delivered"] else "pending"}
     except PyMongoError:
         return {**result, "log_delivery": "pending"}
 
@@ -154,13 +210,18 @@ def resolve(event_id: str, payload: Resolution):
 
 @app.post("/api/scenarios")
 def scenarios():
+    if CLOUD_MODE:
+        try:
+            return run_cloud_all()
+        except RuntimeError as exc:
+            raise HTTPException(409, "A scenario run is already in progress") from exc
     return run_all()
 
 
 @app.post("/api/logs/flush")
 def flush():
     try:
-        return {"delivered": flush_outbox()}
+        return {"delivered": flush_outbox(limit=3 if CLOUD_MODE else 20)}
     except PyMongoError as exc:
         raise HTTPException(503, "MongoDB unavailable; outbox retained") from exc
 

@@ -2,7 +2,9 @@ import React, {useEffect, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import './style.css';
 
-const API = import.meta.env.VITE_API_URL || 'http://localhost:8000/api';
+const API = '/api';
+let demoToken = sessionStorage.getItem('repairflow-demo-token') || '';
+const accessHeaders = () => demoToken ? {'X-Demo-Token':demoToken} : {};
 const links = [
   ['Overview','grid'], ['Call simulator','phone'], ['Agent workflow','flow'],
   ['Technician schedule','calendar'], ['Human review','person'], ['Test scenarios','check'], ['Database evidence','database']
@@ -18,14 +20,14 @@ const paths = {
 };
 function Icon({name, size=20}) { return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]}/></svg>; }
 async function request(path, body) {
-  const response = await fetch(API+path, body === undefined ? {} : {
-    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)
+  const response = await fetch(API+path, body === undefined ? {headers:accessHeaders()} : {
+    method:'POST', headers:{'Content-Type':'application/json',...accessHeaders()}, body:JSON.stringify(body)
   });
   if (!response.ok) { const err = await response.json().catch(()=>({})); throw new Error(typeof err.detail === 'string' ? err.detail : 'Request failed ('+response.status+')'); }
   return response.json();
 }
 async function streamCall(body, onStage) {
-  const response = await fetch(API+'/calls/stream', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const response = await fetch(API+'/calls/stream', {method:'POST',headers:{'Content-Type':'application/json',...accessHeaders()},body:JSON.stringify(body)});
   if (!response.ok || !response.body) throw new Error('Unable to start the workflow.');
   const reader=response.body.getReader(), decoder=new TextDecoder();
   let buffer='', result=null;
@@ -97,7 +99,7 @@ function App() {
   return <div className="shell"><aside><div className="brand"><span className="brandmark">R</span><div><strong>RepairFlow</strong><small>AI WORKSPACE</small></div></div>
     <div className="navlabel">WORKSPACE</div><nav>{links.map(([label,icon])=><button key={label} className={page===label?'active':''} onClick={()=>navigate(label)}><Icon name={icon}/>{label}</button>)}</nav>
     <div className="asidefoot"><span className="online"/> Local simulation<small>Synthetic data only</small></div></aside>
-    <main><div className="topbar"><span>Workspace / <b>{page}</b></span><span className="date">{tomorrow()} · Tomorrow</span></div>
+    <main><div className="topbar"><span>Workspace / <b>{page}</b></span><div className="topactions"><span className="date">{tomorrow()} · Tomorrow</span>{demoToken&&<button className="secondary" onClick={()=>{sessionStorage.removeItem('repairflow-demo-token');demoToken='';location.reload();}}>Lock workspace</button>}</div></div>
     <div className="content"><div className="heading"><div className="eyebrow">SHRAMII · REPAIR OPERATIONS</div><h1>{page}</h1>
     <p>{({'Overview':'Tomorrow’s visits and technician workload at a glance.','Call simulator':'Simulate a customer response and inspect the decision.','Agent workflow':'Inspect the stages and structured output from your latest run.','Technician schedule':'Live assignments and waiting-list status.','Human review':'Resolve requests that need a person to make the decision.','Test scenarios':'Run the eight assignment cases against isolated database schemas.','Database evidence':'Inspect the live PostgreSQL query and MongoDB documents.'})[page]}</p></div>
     {error&&<div className="error" role="alert">{error} {pendingRequest&&<button className="secondary" disabled={busy} onClick={()=>runCall(pendingRequest)}>Retry same event</button>}</div>}
@@ -127,8 +129,27 @@ function App() {
       {!cases&&<p className="empty">Each case starts with a fresh seed in a temporary PostgreSQL schema.</p>}
       {cases?.map((c,i)=><div className="case" key={c.case}><b>{i+1}. {c.case}</b><small>Expected {c.expected} · Actual {c.actual}</small><Pill>{c.passed?'pass':'fail'}</Pill></div>)}</Panel>}
     {page==='Database evidence'&&<><Panel title="PostgreSQL schedule query" action={<button className="secondary" onClick={loadEvidence}>Refresh</button>}><pre>{evidence?.sql||'Loading…'}</pre><small>{evidence?.schedule.length??0} rows returned</small></Panel>
-      <Panel title="MongoDB decision document"><pre>{JSON.stringify(evidence?.mongo_document??null,null,2)}</pre></Panel>
+      <Panel title="MongoDB decision document" action={<button className="secondary" onClick={async()=>{try{await request('/logs/flush',{});await loadEvidence();}catch(e){setError(e.message);}}}>Retry pending logs</button>}><pre>{JSON.stringify(evidence?.mongo_document??null,null,2)}</pre><small>{evidence?.pending??0} pending deliveries</small></Panel>
       <Panel title="Human handoff query"><pre>{'db.decision_logs.find({next_step: "human_review"})'}</pre><pre>{JSON.stringify(evidence?.mongo_handoffs??[],null,2)}</pre></Panel></>}
     </div></main></div>;
 }
-createRoot(document.getElementById('root')).render(<App/>);
+function AccessGate() {
+  const [state,setState]=useState('loading'), [value,setValue]=useState(''), [error,setError]=useState('');
+  async function check() {
+    try {const session=await request('/session');setState(session.authorized?'ready':'locked');return session.authorized;}
+    catch(e){setError(e.message);setState('error');return false;}
+  }
+  useEffect(()=>{check();},[]);
+  async function unlock(e) {
+    e.preventDefault();demoToken=value.trim();
+    if(await check()) {sessionStorage.setItem('repairflow-demo-token',demoToken);setValue('');setError('');}
+    else {demoToken='';sessionStorage.removeItem('repairflow-demo-token');setError('Access token was not accepted.');}
+  }
+  if(state==='ready') return <App/>;
+  return <main><div className="content"><section className="panel gate"><div className="eyebrow">REPAIRFLOW AI</div>
+    <h1>Demo workspace</h1>{state==='loading'?<p>Checking access…</p>:<form onSubmit={unlock}>
+    <p>Enter the demo access token provided by the project owner.</p>
+    <label>Access token<input type="password" autoComplete="off" value={value} onChange={e=>setValue(e.target.value)} required/></label>
+    <button className="primary">Open workspace</button>{error&&<p role="alert">{error}</p>}</form>}</section></div></main>;
+}
+createRoot(document.getElementById('root')).render(<AccessGate/>);
