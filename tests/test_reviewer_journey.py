@@ -79,3 +79,17 @@ def test_negated_reschedule_and_unconsented_manual_cancel_do_not_move_booking(se
     with connection() as conn:
         assert conn.execute("SELECT slot_id FROM schedule WHERE visit_id='v1'").fetchone()["slot_id"] == "s1-9"
         assert conn.execute("SELECT status FROM visits WHERE id='v1'").fetchone()["status"] == "booked"
+
+
+def test_overview_active_statuses_sum_to_scheduled_visits(seeded):
+    from backend.main import overview
+
+    offered = call("2")["promoted_visit"]
+    assert call("1", offered)["next_step"] == "confirmed"
+    assert call("1", "v2")["next_step"] == "confirmed"
+    assert call("Please reschedule to 2 PM", "v3")["next_step"] == "rescheduled"
+    result = overview()
+
+    assert sum(row["count"] for row in result["status_counts"]) == result["visits"]
+    assert "cancelled" not in {row["status"] for row in result["status_counts"]}
+    assert result["cancelled_visits"] == 1

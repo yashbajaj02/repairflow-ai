@@ -293,9 +293,16 @@ def call_stream(payload: CallInput):
 @app.get("/api/overview")
 def overview():
     with connection() as conn:
-        counts = conn.execute("""SELECT status,count(*) AS count FROM visits GROUP BY status ORDER BY status""").fetchall()
+        counts = conn.execute("""SELECT CASE WHEN o.status='pending' THEN 'held'
+                                      WHEN v.status='reschedule_needed' THEN 'held'
+                                      ELSE v.status END AS status,
+                                        count(*) AS count
+                                 FROM schedule a JOIN visits v ON v.id=a.visit_id
+                                 LEFT JOIN slot_offers o ON o.visit_id=v.id
+                                 GROUP BY 1 ORDER BY 1""").fetchall()
         return {"opening_message": CALL_OPENING, "status_counts": counts,
                 "visits": conn.execute("SELECT count(*) AS n FROM schedule").fetchone()["n"],
+                "cancelled_visits": conn.execute("SELECT count(*) AS n FROM visits WHERE status='cancelled'").fetchone()["n"],
                 "technicians": conn.execute("SELECT * FROM technicians ORDER BY id").fetchall(),
                 "waiting": conn.execute("""SELECT w.*,c.name,o.status AS offer_status FROM waiting_list w
                   JOIN customers c ON c.id=w.customer_id LEFT JOIN slot_offers o ON o.waiting_id=w.id ORDER BY priority""").fetchall(),

@@ -225,7 +225,10 @@ function App() {
       </Panel><p className="mutedtext">Examples change only this workspace’s synthetic records. No calls or messages are sent.</p></>}
     {page==='Overview'&&<>
       <div className="metrics">{[['Scheduled visits',data?.visits,'calendar'],['Technicians',data?.technicians.length,'person'],['Waiting customers',data?.waiting.filter(w=>w.status==='waiting').length,'flow'],['Human review',data?.reviews,'check']].map(([label,n,icon])=><div className="metric" key={label}><div className="metricicon"><Icon name={icon}/></div><strong>{n??'—'}</strong><small>{label}</small></div>)}</div>
-      <Panel title="Visit status" sub="Current records in PostgreSQL">{data?.status_counts.map(x=><div className="statusrow" key={x.status}><Pill>{x.status}</Pill><b>{x.count}</b></div>)}</Panel>
+      <Panel title="Scheduled visit status" sub="Active assignments only. These counts add up to scheduled visits. Cancelled history is excluded.">
+        {data?.status_counts.map(x=><div className="statusrow" key={x.status}><Pill>{x.status}</Pill><b>{x.count}</b></div>)}
+        <div className="statusrow historycount"><span>Cancelled records · not scheduled</span><b>{data?.cancelled_visits??'—'}</b></div>
+      </Panel>
       <Panel title="Technician schedule" sub="Assignments by technician" action={<button className="secondary" onClick={()=>navigate('Technician schedule')}>View schedule →</button>}>{scheduleTable}</Panel>
       <Panel title="Start a simulation" sub="Choose a customer and send a keypad or text response." action={<button className="primary" onClick={()=>navigate('Call simulator')}>Open simulator →</button>}/></>}
     {page==='Call simulator'&&<><Panel title="Company opening message" sub="This is the message the calling agent uses in the simulation.">
