@@ -4,7 +4,12 @@ import './style.css';
 
 const API = '/api';
 let demoToken = sessionStorage.getItem('repairflow-demo-token') || '';
-const accessHeaders = () => demoToken ? {'X-Demo-Token':demoToken} : {};
+let publicToken = sessionStorage.getItem('repairflow-public-session') || '';
+const accessHeaders = () => publicToken ? {'X-Public-Session':publicToken} : demoToken ? {'X-Demo-Token':demoToken} : {};
+function lockWorkspace() {
+  sessionStorage.removeItem('repairflow-demo-token'); sessionStorage.removeItem('repairflow-public-session');
+  demoToken=''; publicToken=''; location.reload();
+}
 const links = [
   ['Overview','grid'], ['Call simulator','phone'], ['Agent workflow','flow'],
   ['Technician schedule','calendar'], ['Human review','person'], ['Test scenarios','check'], ['Database evidence','database']
@@ -96,7 +101,7 @@ function App() {
   return <div className="shell"><aside><div className="brand"><span className="brandmark">R</span><div><strong>RepairFlow</strong><small>AI WORKSPACE</small></div></div>
     <div className="navlabel">WORKSPACE</div><nav>{links.map(([label,icon])=><button key={label} className={page===label?'active':''} onClick={()=>navigate(label)}><Icon name={icon}/>{label}</button>)}</nav>
     <div className="asidefoot"><span className="online"/> Local simulation<small>Synthetic data only</small></div></aside>
-    <main><div className="topbar"><span>Workspace / <b>{page}</b></span><div className="topactions"><span className="date">{scheduleDate(schedule[0]?.starts_at)}</span>{demoToken&&<button className="secondary" onClick={()=>{sessionStorage.removeItem('repairflow-demo-token');demoToken='';location.reload();}}>Lock workspace</button>}</div></div>
+    <main><div className="topbar"><span>Workspace / <b>{page}</b></span><div className="topactions"><span className="date">{scheduleDate(schedule[0]?.starts_at)}</span>{(demoToken||publicToken)&&<button className="secondary" onClick={async()=>{if(publicToken){try{await request('/public/close',{});}catch{}}lockWorkspace();}}>Lock workspace</button>}</div></div>
     <div className="content"><div className="heading"><div className="eyebrow">SHRAMII · REPAIR OPERATIONS</div><h1>{page}</h1>
     <p>{({'Overview':'Scheduled visits and technician workload at a glance.','Call simulator':'Simulate a customer response and inspect the decision.','Agent workflow':'Inspect the stages and structured output from your latest run.','Technician schedule':'Live assignments and waiting-list status.','Human review':'Resolve requests that need a person to make the decision.','Test scenarios':'Run the eight assignment cases against isolated database schemas.','Database evidence':'Inspect the live PostgreSQL query and MongoDB documents.'})[page]}</p></div>
     {error&&<div className="error" role="alert">{error} {pendingRequest&&<button className="secondary" disabled={busy} onClick={()=>runCall(pendingRequest)}>Retry same event</button>}</div>}
@@ -132,21 +137,32 @@ function App() {
 }
 function AccessGate() {
   const [state,setState]=useState('loading'), [value,setValue]=useState(''), [error,setError]=useState('');
+  const [publicEnabled,setPublicEnabled]=useState(false), [busy,setBusy]=useState(false);
   async function check() {
-    try {const session=await request('/session');setState(session.authorized?'ready':'locked');return session.authorized;}
+    try {const session=await request('/session');setPublicEnabled(!!session.public_demo);setState(session.authorized?'ready':'locked');return session.authorized;}
     catch(e){setError(e.message);setState('error');return false;}
   }
   useEffect(()=>{check();},[]);
   async function unlock(e) {
-    e.preventDefault();demoToken=value.trim();
+    e.preventDefault();setError('');setBusy(true);
+    if(publicEnabled && value.trim()==='1234') {
+      try {
+        const session=await request('/public/session',{pin:value.trim()});
+        demoToken='';sessionStorage.removeItem('repairflow-demo-token');publicToken=session.token;
+        sessionStorage.setItem('repairflow-public-session',publicToken);setValue('');setState('ready');
+      } catch(e){setError(e.message);} finally {setBusy(false);}
+      return;
+    }
+    demoToken=value.trim();publicToken='';sessionStorage.removeItem('repairflow-public-session');
     if(await check()) {sessionStorage.setItem('repairflow-demo-token',demoToken);setValue('');setError('');}
     else {demoToken='';sessionStorage.removeItem('repairflow-demo-token');setError('Access token was not accepted.');}
+    setBusy(false);
   }
   if(state==='ready') return <App/>;
   return <main><div className="content"><section className="panel gate"><div className="eyebrow">REPAIRFLOW AI</div>
-    <h1>Demo workspace</h1>{state==='loading'?<p>Checking access…</p>:<form onSubmit={unlock}>
-    <p>Enter the demo access token provided by the project owner.</p>
+    <h1>{publicEnabled?'Demo workspace — Access token: 1234':'Demo workspace'}</h1>{state==='loading'?<p>Checking access…</p>:<form onSubmit={unlock}>
+    <p>{publicEnabled?'Enter 1234 for an isolated public demo, or use your secure owner token.':'Enter the demo access token provided by the project owner.'}</p>
     <label>Access token<input type="password" autoComplete="off" value={value} onChange={e=>setValue(e.target.value)} required/></label>
-    <button className="primary">Open workspace</button>{error&&<p role="alert">{error}</p>}</form>}</section></div></main>;
+    <button className="primary" disabled={busy}>Open workspace</button>{error&&<p role="alert">{error}</p>}</form>}</section></div></main>;
 }
 createRoot(document.getElementById('root')).render(<AccessGate/>);

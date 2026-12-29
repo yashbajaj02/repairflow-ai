@@ -5,6 +5,7 @@ from psycopg import sql
 from .config import DATABASE_URL, MONGO_URL, MONGO_DB, CLOUD_MODE
 from .db import connection, migrate, named_schema, mongo
 from .seed import seed
+from .public_schema import provisioning_sql
 
 
 def validate_cloud_config():
@@ -42,6 +43,8 @@ def main():
     seed(migrate_schema=False)
     with named_schema("rf_scenarios"):
         migrate()
+    with connection() as conn:
+        conn.execute(provisioning_sql())
     print("Cloud demo schema and scenario sandbox are ready.")
 
 

@@ -10,15 +10,19 @@ from fastapi.responses import StreamingResponse, JSONResponse
 from pydantic import BaseModel, Field
 from pymongo.errors import PyMongoError
 from psycopg import OperationalError
-from .db import connection, flush_outbox, mongo
+from .db import connection, flush_outbox, mongo, mongo_scope_filter, public_scope, public_workspace, PublicSessionExpired
 from .seed import seed
 from .queries import SCHEDULE_QUERY, HUMAN_HANDOFF_QUERY
 from .scheduling import existing_event, EventConflict, UnknownVisit
 from .workflow import workflow
 from .scenarios import run_all, run_cloud_all
 from .config import (CLOUD_MODE, DEMO_ACCESS_TOKEN, CLOUD_DATABASES_CONFIGURED,
-                     POSTGRES_CONFIGURED, MONGO_CONFIGURED)
-from .security import authorized, request_limit, consume, LimitExceeded
+                     POSTGRES_CONFIGURED, MONGO_CONFIGURED, PUBLIC_DEMO_ENABLED, CRON_SECRET)
+from .security import authorized, request_limit, consume, LimitExceeded, public_limit
+from . import public_demo
+from .agents import offline_extraction
+from langsmith import tracing_context
+import hmac
 from datetime import datetime, timedelta, timezone
 
 
@@ -59,32 +63,55 @@ if not CLOUD_MODE:
 @app.middleware("http")
 async def protect_cloud(request: Request, call_next):
     path = request.url.path
-    if CLOUD_MODE and path not in ("/api/health", "/api/session"):
+    scope = None
+    if CLOUD_MODE and path not in ("/api/health", "/api/session", "/api/public/session", "/api/maintenance/cleanup"):
         if request.headers.get("content-length", "").isdigit() and int(request.headers["content-length"]) > 16384:
             return JSONResponse({"detail": "Request too large"}, status_code=413)
         if len(DEMO_ACCESS_TOKEN) < 32:
             return JSONResponse({"detail": "Demo access is not configured"}, status_code=503)
         if not authorized(request.headers.get("x-demo-token", "")):
-            return JSONResponse({"detail": "Demo access required"}, status_code=401)
+            token = request.headers.get("x-public-session", "")
+            if not PUBLIC_DEMO_ENABLED or not public_demo.token_hash(token):
+                return JSONResponse({"detail": "Demo access required"}, status_code=401)
+            try:
+                client = request.headers.get("x-vercel-forwarded-for", "unknown").split(",")[0].strip()[:128]
+                await asyncio.to_thread(public_limit, client, public_demo.token_hash(token))
+                scope = await asyncio.to_thread(public_demo.lookup, token)
+            except LimitExceeded:
+                return JSONResponse({"detail": "Demo request limit reached. Try again later."}, status_code=429)
+            except OperationalError:
+                return JSONResponse({"detail": "Demo database unavailable"}, status_code=503)
+            if not scope:
+                return JSONResponse({"detail": "Demo session expired"}, status_code=401)
         if not CLOUD_DATABASES_CONFIGURED and not (path == "/api/readiness" and POSTGRES_CONFIGURED):
             return JSONResponse({"detail": "Cloud demo databases are not configured"}, status_code=503)
         # Vercel supplies this header. The global limit also applies if a client IP changes.
         client = request.headers.get("x-vercel-forwarded-for", "unknown").split(",")[0].strip()
         try:
-            await asyncio.to_thread(request_limit, client)
+            if not scope:
+                await asyncio.to_thread(request_limit, client[:128])
             if path == "/api/scenarios":
                 now = datetime.now(timezone.utc)
-                await asyncio.to_thread(consume, "scenarios:" + now.strftime("%Y%m%d%H%M"),
-                                        2, now + timedelta(minutes=2))
+                await asyncio.to_thread(consume, ("public-scenarios:" if scope else "scenarios:") + now.strftime("%Y%m%d%H%M"),
+                                        2, now + timedelta(minutes=2), control=bool(scope))
         except LimitExceeded:
             return JSONResponse({"detail": "Demo request limit reached. Try again later."}, status_code=429,
                                 headers={"Retry-After": "60"})
         except OperationalError:
             return JSONResponse({"detail": "Demo database unavailable"}, status_code=503)
-    response = await call_next(request)
+    if scope:
+        with public_workspace(*scope), offline_extraction(), tracing_context(enabled=False):
+            response = await call_next(request)
+    else:
+        response = await call_next(request)
     if path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
     return response
+
+
+@app.exception_handler(PublicSessionExpired)
+async def expired_session(request, exc):
+    return JSONResponse({"detail": "Demo session expired"}, status_code=401)
 
 
 @app.get("/api/health")
@@ -94,8 +121,65 @@ def health():
 
 @app.get("/api/session")
 def session(request: Request):
-    return {"protected": CLOUD_MODE,
-            "authorized": not CLOUD_MODE or authorized(request.headers.get("x-demo-token", ""))}
+    owner = authorized(request.headers.get("x-demo-token", ""))
+    public = False
+    token = request.headers.get("x-public-session", "")
+    if CLOUD_MODE and PUBLIC_DEMO_ENABLED and not owner and public_demo.token_hash(token):
+        try:
+            client = request.headers.get("x-vercel-forwarded-for", "unknown").split(",")[0].strip()[:128]
+            public_limit(client, public_demo.token_hash(token))
+            public = bool(public_demo.lookup(token))
+        except (LimitExceeded, OperationalError):
+            pass
+    result = {"protected": CLOUD_MODE, "authorized": not CLOUD_MODE or owner or public}
+    if CLOUD_MODE and PUBLIC_DEMO_ENABLED:
+        result.update(public_demo=True, mode="public" if public else "owner" if owner else None)
+    return result
+
+
+class PublicLogin(BaseModel):
+    pin: str = Field(min_length=1, max_length=16)
+
+
+@app.post("/api/public/session")
+def public_login(payload: PublicLogin, request: Request):
+    if not CLOUD_MODE or not PUBLIC_DEMO_ENABLED:
+        raise HTTPException(404, "Public demo is unavailable")
+    try:
+        client = request.headers.get("x-vercel-forwarded-for", "unknown").split(",")[0].strip()[:128]
+        public_limit(client, creating=True)
+        token = public_demo.create_session(payload.pin)
+        if not token:
+            raise HTTPException(401, "Incorrect demo PIN")
+        return {"token": token, "expires_in_minutes": public_demo.SESSION_MINUTES}
+    except LimitExceeded as exc:
+        raise HTTPException(429, "Demo session limit reached. Try again later.") from exc
+    except RuntimeError as exc:
+        raise HTTPException(429, str(exc)) from exc
+    except (OperationalError, PyMongoError) as exc:
+        raise HTTPException(503, "Demo workspace temporarily unavailable") from exc
+
+
+@app.post("/api/public/close")
+def public_close():
+    scope = public_scope()
+    if not scope:
+        raise HTTPException(403, "Public workspace required")
+    try:
+        return {"cleaned": public_demo.expire_session(scope)}
+    except PyMongoError as exc:
+        raise HTTPException(503, "Cleanup will be retried") from exc
+
+
+@app.get("/api/maintenance/cleanup")
+def cleanup(request: Request):
+    supplied = request.headers.get("authorization", "")
+    if len(CRON_SECRET) < 32 or not hmac.compare_digest(supplied.encode(), ("Bearer " + CRON_SECRET).encode()):
+        raise HTTPException(401, "Maintenance access required")
+    try:
+        return {"cleaned": public_demo.cleanup_expired()}
+    except PyMongoError as exc:
+        raise HTTPException(503, "Cleanup will be retried") from exc
 
 
 @app.get("/api/readiness")
@@ -252,8 +336,8 @@ def flush():
 def evidence():
     try:
         db = mongo()
-        document = db.decision_logs.find_one({}, sort=[("created_at", -1)])
-        handoffs = list(db.decision_logs.find(HUMAN_HANDOFF_QUERY).sort("created_at", -1).limit(10))
+        document = db.decision_logs.find_one(mongo_scope_filter(), sort=[("created_at", -1)])
+        handoffs = list(db.decision_logs.find({**HUMAN_HANDOFF_QUERY, **mongo_scope_filter()}).sort("created_at", -1).limit(10))
         return {"sql": SCHEDULE_QUERY, "schedule": schedule(), "mongo_document": document,
                 "mongo_handoffs": handoffs, "pending": pending_count()}
     except PyMongoError as exc:

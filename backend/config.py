@@ -12,3 +12,5 @@ MODEL_DAILY_LIMIT = int(os.getenv("MODEL_DAILY_LIMIT", "0"))
 CLOUD_DATABASES_CONFIGURED = bool(os.getenv("DATABASE_URL") and os.getenv("MONGO_URL"))
 POSTGRES_CONFIGURED = bool(os.getenv("DATABASE_URL"))
 MONGO_CONFIGURED = bool(os.getenv("MONGO_URL"))
+PUBLIC_DEMO_ENABLED = os.getenv("PUBLIC_DEMO_ENABLED", "false").lower() == "true"
+CRON_SECRET = os.getenv("CRON_SECRET", "")

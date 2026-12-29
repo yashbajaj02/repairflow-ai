@@ -10,6 +10,37 @@ from pymongo import MongoClient
 from .config import DATABASE_URL, MONGO_URL, MONGO_DB, CLOUD_MODE
 
 _schema = ContextVar("repairflow_schema", default="repairflow" if CLOUD_MODE else "public")
+CONTROL_SCHEMA = "repairflow" if CLOUD_MODE else "public"
+PUBLIC_PREFIX = "rf_public"
+PUBLIC_SLOTS = 4
+_public = ContextVar("repairflow_public", default=None)
+
+
+class PublicSessionExpired(Exception):
+    pass
+
+
+def public_scope():
+    return _public.get()
+
+
+@contextmanager
+def public_workspace(slot, digest):
+    if not 0 <= slot < PUBLIC_SLOTS:
+        raise ValueError("Invalid public slot")
+    p = _public.set((slot, digest))
+    s = _schema.set(f"{PUBLIC_PREFIX}_{slot}")
+    try:
+        yield
+    finally:
+        _schema.reset(s)
+        _public.reset(p)
+
+
+def public_schema(slot, case=False):
+    if not 0 <= slot < PUBLIC_SLOTS:
+        raise ValueError("Invalid public slot")
+    return f"{PUBLIC_PREFIX}_{'case_' if case else ''}{slot}"
 
 
 @contextmanager
@@ -19,7 +50,8 @@ def scenario_schema():
         acquired = lock.execute("SELECT pg_try_advisory_xact_lock(721902) AS ok").fetchone()["ok"]
         if not acquired:
             raise RuntimeError("A scenario run is already in progress")
-        token = _schema.set("rf_scenarios")
+        scope = public_scope()
+        token = _schema.set(public_schema(scope[0], case=True) if scope else "rf_scenarios")
         try:
             yield
         finally:
@@ -38,9 +70,24 @@ def named_schema(name):
 
 
 @contextmanager
+def control_connection():
+    with psycopg.connect(DATABASE_URL, row_factory=dict_row, connect_timeout=5,
+                         prepare_threshold=None if CLOUD_MODE else 5) as conn:
+        conn.execute(sql.SQL("SET LOCAL search_path TO {}").format(sql.Identifier(CONTROL_SCHEMA)))
+        yield conn
+
+
+@contextmanager
 def connection():
     with psycopg.connect(DATABASE_URL, row_factory=dict_row, connect_timeout=5,
                          prepare_threshold=None if CLOUD_MODE else 5) as conn:
+        scope = public_scope()
+        if scope:
+            row = conn.execute(sql.SQL("""SELECT slot FROM {}.public_demo_sessions
+                WHERE slot=%s AND session_hash=%s AND expires_at>now() FOR SHARE""").format(
+                    sql.Identifier(CONTROL_SCHEMA)), scope).fetchone()
+            if not row:
+                raise PublicSessionExpired()
         conn.execute(sql.SQL("SET LOCAL search_path TO {}").format(sql.Identifier(_schema.get())))
         yield conn
 
@@ -83,9 +130,16 @@ def flush_outbox(limit=20):
         ).fetchall()
         for row in rows:
             doc = row["document"]
-            key = row["event_id"]
-            db.conversations.replace_one({"_id": key}, {"_id": key, **doc["conversation"]}, upsert=True)
-            db.extracted_details.replace_one({"_id": key}, {"_id": key, **doc["extraction"]}, upsert=True)
-            db.decision_logs.replace_one({"_id": key}, {"_id": key, **doc["decision"]}, upsert=True)
+            scope = public_scope()
+            key = f"public:{scope[1]}:{row['event_id']}" if scope else row["event_id"]
+            namespace = {"workspace_id": scope[1]} if scope else {}
+            for collection, part in ((db.conversations, "conversation"), (db.extracted_details, "extraction"),
+                                     (db.decision_logs, "decision")):
+                collection.replace_one({"_id": key}, {"_id": key, **doc[part], **namespace}, upsert=True)
             conn.execute("UPDATE outbox SET delivered=true WHERE event_id=%s", (key,))
     return len(rows)
+
+
+def mongo_scope_filter():
+    scope = public_scope()
+    return {"workspace_id": scope[1]} if scope else {"workspace_id": {"$exists": False}}

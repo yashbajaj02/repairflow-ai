@@ -1,6 +1,7 @@
 from typing import Literal
 from pydantic import BaseModel, Field, field_validator
 from .config import EXTRACTION_MODE, CLOUD_MODE
+from .db import public_scope
 import os
 import re
 from contextlib import contextmanager
@@ -90,7 +91,7 @@ def mock_extract(text, hint=None):
 
 
 def extract(text, hint=None):
-    mode = _mode_override.get() or EXTRACTION_MODE
+    mode = "mock" if public_scope() else (_mode_override.get() or EXTRACTION_MODE)
     if mode == "mock":
         return mock_extract(text, hint)
     if mode != "groq":
