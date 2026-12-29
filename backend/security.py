@@ -55,7 +55,7 @@ def public_limit(client, session=None, creating=False, *, conn=None):
     digest = hmac.new(DEMO_ACCESS_TOKEN.encode(), client.encode(), hashlib.sha256).hexdigest()
     kind = "public-create" if creating else "public-api"
     buckets = [(f"{kind}:global:{stamp}", 20 if creating else 180),
-               (f"{kind}:client:{digest}:{stamp}", 4 if creating else 60)]
+               (f"{kind}:client:{digest}:{stamp}", 10 if creating else 60)]
     if session:
         buckets.append((f"{kind}:session:{session}:{stamp}", 60))
     rows = conn.execute("""

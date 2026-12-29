@@ -153,11 +153,11 @@ function App() {
   async function runGuide(kind) {
     setBusy(true);setError('');
     try {
-      const fresh=await request('/timetable');
+      const [fresh,current]=await Promise.all([request('/timetable'),data?Promise.resolve(data):request('/overview')]);
       const candidate=fresh.slots.find(s=>s.visit_id && !s.offer_status && ['booked','confirmed'].includes(s.status));
       if(!candidate) throw new Error('No active visit is available for this example.');
       if(kind==='cancel') {
-        if(!data?.waiting.some(w=>w.status==='waiting')) throw new Error('No waiting customers remain for this example.');
+        if(!current.waiting.some(w=>w.status==='waiting')) throw new Error('No waiting customers remain for this example.');
         const out=await simulate(candidate.visit_id,'2');setHistory(h=>[out,...h]);setGuide(g=>({...g,cancel:out}));
       } else {
         const first=await simulate(candidate.visit_id,'1');

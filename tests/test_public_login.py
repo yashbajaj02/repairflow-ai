@@ -1,5 +1,20 @@
 from fastapi.testclient import TestClient
-from backend import main, public_demo
+from backend import main, public_demo, security
+
+
+def test_public_creation_limits():
+    class Connection:
+        def execute(self, query, params):
+            self.caps = params[1]
+            self.buckets = params[0]
+            return self
+
+        def fetchall(self):
+            return self.buckets
+
+    conn = Connection()
+    security.public_limit("test-client", creating=True, conn=conn)
+    assert conn.caps == [20, 10]  # Global and per-client hourly limits.
 
 
 def test_wrong_pin_never_opens_a_workspace():
