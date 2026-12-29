@@ -1,6 +1,7 @@
 """Create genuine LangSmith traces using your configured credentials."""
 import os
 import time
+import argparse
 from unittest.mock import patch
 from uuid import uuid4
 from backend.config import EXTRACTION_MODE
@@ -37,6 +38,9 @@ def failed():
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--share", action="store_true", help="Publish links to these synthetic diagnostic runs")
+    args = parser.parse_args()
     if not os.getenv("LANGSMITH_API_KEY"):
         raise SystemExit("Set LANGSMITH_API_KEY in .env first. No trace was created.")
     client = Client()
@@ -62,7 +66,8 @@ def main():
             raise RuntimeError("Successful trace contains an error: " + run.error)
         if fn is failed and not run.error:
             raise RuntimeError("Failed diagnostic trace was not marked as failed")
-        print(fn.__name__, client.get_run_url(run=run, project_name=project))
+        url = client.share_run(run_id) if args.share else client.get_run_url(run=run, project_name=project)
+        print(fn.__name__, url)
 
 
 if __name__ == "__main__":

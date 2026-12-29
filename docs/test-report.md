@@ -1,6 +1,6 @@
 # Verification report
 
-Local verification on 29 December 2026 used Python 3.12, PostgreSQL and MongoDB 7. The services ran as local user-space processes because Docker was unavailable in the verification environment. Docker Compose is provided for reproducible setup.
+Local verification used Python 3.12, PostgreSQL and MongoDB 7. The services ran as local user-space processes because Docker was unavailable in the verification environment. Docker Compose is provided for reproducible setup.
 
 ## Assignment scenarios
 
@@ -27,4 +27,6 @@ Both local database processes were restarted after writing demo records. The API
 
 ## External verification
 
-The LangChain adapter was tested with a fake ChatGroq response and invalid structured output. Real Groq calls and LangSmith traces remain unverified until keys are configured. The trace script exited with a missing-key message and created no traces. No external calls or trace links are claimed in this report.
+The LangChain adapter was tested with a fake ChatGroq response and invalid structured output. With configured credentials, `python -m scripts.verify_live` also passed both real Groq extraction samples and all eight cases using `openai/gpt-oss-120b`. The Hindi sample returned the fridge problem, City Mall landmark and 15:00. The English sample returned the washer problem, City Mall landmark and 10:00. Both responses passed Pydantic validation.
+
+The live dashboard API also returned confirmed decisions and delivered MongoDB documents for both samples. The [successful trace](https://smith.langchain.com/public/58659167-24b5-4d4b-81da-a2bcfe9a4427/r) includes a real Groq call. The [failed trace](https://smith.langchain.com/public/ca447237-b49d-468b-8086-58de8523b15e/r) is a controlled diagnostic that injects a timeout, checks human handoff and raises an error. Both runs use synthetic data.

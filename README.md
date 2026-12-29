@@ -32,10 +32,16 @@ For Groq, set `EXTRACTION_MODE=groq`, `GROQ_API_KEY` and optionally `GROQ_MODEL`
 For LangSmith, set `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT` and `LANGSMITH_TRACING=true`. Then run
 
 ```bash
-.venv/bin/python -m scripts.trace_demo
+.venv/bin/python -m scripts.verify_live
+.venv/bin/python -m scripts.trace_demo --share
 ```
 
-The script prints links to one successful confirmation and one deliberately failed diagnostic run. The latter injects a timeout, verifies the graph's handoff, then raises an error so the trace is marked failed. With mock extraction the successful trace uses the local extractor. Enable Groq to trace a real model call. Add the two returned links to your submission. No trace links are included here because credentials were unavailable during local verification.
+Live verification checks Hindi and English structured extraction and runs all eight cases against isolated schemas using Groq. The trace script publishes links to synthetic runs when `--share` is supplied. Omit that flag to keep the runs private. The failed run injects a timeout, verifies human handoff, then raises an error so the trace is marked failed.
+
+Verified shared traces from this project
+
+- [Successful confirmation with Groq](https://smith.langchain.com/public/58659167-24b5-4d4b-81da-a2bcfe9a4427/r)
+- [Failed diagnostic with human handoff](https://smith.langchain.com/public/ca447237-b49d-468b-8086-58de8523b15e/r)
 
 ## How it works
 
