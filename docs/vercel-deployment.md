@@ -30,13 +30,13 @@ To enable Groq, first verify the account's free limits. Set `EXTRACTION_MODE=gro
 
 ## Initialize and deploy
 
-Create a local `.env.cloud.local` file with the cloud `DATABASE_URL`, `MONGO_URL`, `MONGO_DB` and `REPAIRFLOW_CLOUD=true`. This file is ignored by Git. Use the same dedicated demo databases configured in Vercel. From the repository root run
+Create a local `.env.cloud.local` file with the cloud `DATABASE_URL`, `MONGO_URL`, `MONGO_DB` and `REPAIRFLOW_CLOUD=true`. This file is ignored by Git. If it already exists, fill in its blank database URLs and preserve its token. Use the same dedicated demo databases configured in Vercel. The setup checks for remote URLs and requires PostgreSQL TLS, then pings MongoDB before creating tables. From the repository root run
 
 ```bash
 uv run --no-project --env-file .env.cloud.local .venv/bin/python -m backend.cloud_setup
 ```
 
-This creates the main schema and seeds 10 visits, 3 technicians and 4 waiting customers if the database is empty. It also provisions a separate PostgreSQL schema for scenario tests. It does not reset existing demo records. Run it before opening the deployment. The database role needs schema creation permission during setup.
+This creates the main schema and seeds 10 visits, 3 technicians and 4 waiting customers if the database is empty. It also provisions a separate PostgreSQL schema for scenario tests. It does not reset existing demo records. Run it before opening the deployment. The database role needs schema creation permission during setup. Add the same URLs as sensitive Vercel environment variables and redeploy after saving them.
 
 Import the repository in Vercel, confirm the Services settings and deploy. Redeploy after changing environment variables. The root `vercel.json` contains the routing. The browser calls relative `/api` paths. Local development uses the Vite proxy to local FastAPI.
 
