@@ -99,11 +99,11 @@ function App() {
   const [choice,setChoice]=useState(''), [consent,setConsent]=useState(false), [guide,setGuide]=useState({});
   const refreshState=useRef({last:0,pending:null});
   async function loadTable() {try {setTable(await request('/timetable'));}catch(e){setError(e.message);}}
-  async function refresh(force=false) {
+  async function refresh() {
     const state=refreshState.current;
-    if(state.pending) {await state.pending;if(!force) return;}
+    if(state.pending) return state.pending;
     state.pending=(async()=>{
-      try { const [a,b,c]=await Promise.all([request('/overview'),request('/schedule'),request('/reviews')]); setData(a);setSchedule(b);setReviews(c);setError(old=>old.endsWith('Check the backend and PostgreSQL services.')?'':old);state.last=Date.now(); }
+      try { const a=await request('/dashboard'); setData(a);setSchedule(a.schedule);setReviews(a.reviews);setError(old=>old.endsWith('Check the backend and PostgreSQL services.')?'':old);state.last=Date.now(); }
       catch(e){setError(e.message+' · Check the backend and PostgreSQL services.');}
     })();
     try {await state.pending;} finally {state.pending=null;}
@@ -121,7 +121,7 @@ function App() {
   }
   async function runCall(payload) {
     setBusy(true);setStreaming(true);setError('');setLiveStages([]);
-    try {const r=await streamCall(payload,stage=>setLiveStages(s=>[...s,stage]));setHistory(h=>[r,...h]);setPendingRequest(null);setText('');await refresh(true);}
+    try {const r=await streamCall(payload,stage=>setLiveStages(s=>[...s,stage]));setHistory(h=>[r,...h]);setPendingRequest(null);setText('');void refresh();}
     catch(e){setPendingRequest(payload);setError(e.message);} finally{setBusy(false);setStreaming(false);}
   }
   async function runTests() {setBusy(true);try{setCases(await request('/scenarios',{}));setError('');}catch(e){setError(e.message);}finally{setBusy(false);}}
@@ -132,7 +132,7 @@ function App() {
     if((r.action||'close')==='reschedule' && (!r.slot||!r.consent)) {setError('Choose an available slot and confirm customer consent.');return;}
     if(['confirm','cancel'].includes(r.action) && !r.consent) {setError('Confirm the customer agreed before changing the booking.');return;}
     setBusy(true);
-    try {const out=await request('/reviews/'+encodeURIComponent(id)+'/resolve',{action:r.action||'close',note:r.note,event_id:crypto.randomUUID(),selected_slot_id:r.slot||null,customer_consent:!!r.consent});setHistory(h=>[out,...h]);await refresh(true);await loadTable();setError(out.next_step==='human_review'?out.reason:'');}
+    try {const out=await request('/reviews/'+encodeURIComponent(id)+'/resolve',{action:r.action||'close',note:r.note,event_id:crypto.randomUUID(),selected_slot_id:r.slot||null,customer_consent:!!r.consent});setHistory(h=>[out,...h]);void refresh();void loadTable();setError(out.next_step==='human_review'?out.reason:'');}
     catch(e){setError(e.message);}finally{setBusy(false);}
   }
   async function simulate(visitId,reply,extra={}) {
@@ -140,14 +140,14 @@ function App() {
   }
   async function offerReply(offer,key) {
     setBusy(true);setError('');
-    try {const out=await simulate(offer.visit_id,key);setHistory(h=>[out,...h]);await refresh(true);await loadTable();}
+    try {const out=await simulate(offer.visit_id,key);setHistory(h=>[out,...h]);void refresh();void loadTable();}
     catch(e){setError(e.message);}finally{setBusy(false);}
   }
   async function saveSlot() {
     if(!editing||!choice||!consent) return;
     setBusy(true);setError('');
     try {const out=await simulate(editing,'Customer requests a reschedule',{selected_slot_id:choice,customer_consent:true});
-      setHistory(h=>[out,...h]);setEditing(null);setChoice('');setConsent(false);await refresh(true);await loadTable();if(out.next_step==='human_review')setError(out.reason);}
+      setHistory(h=>[out,...h]);setEditing(null);setChoice('');setConsent(false);void refresh();void loadTable();if(out.next_step==='human_review')setError(out.reason);}
     catch(e){setError(e.message);}finally{setBusy(false);}
   }
   async function runGuide(kind) {
@@ -165,11 +165,11 @@ function App() {
         const second=await simulate(candidate.visit_id,'Actually, I will not be home');
         setHistory(h=>[second,first,...h]);setGuide(g=>({...g,unavailable:{first,second}}));
       }
-      await refresh(true);
+      void refresh();
     } catch(e){setError(e.message);}finally{setBusy(false);}
   }
   const latest=history[0];
-  const navigate=p=>{setPage(p);setError('');window.scrollTo({top:0});if(p==='Database evidence')loadEvidence();};
+  const navigate=p=>{setPage(p);setError('');window.scrollTo({top:0});if(p==='Database evidence')loadEvidence();if(p==='Overview')void refresh();};
   const scheduleTable=<div className="techgrid">{(data?.technicians||[]).map(t=><div className="techcard" key={t.id}>
     <div className="techname"><span className="avatar">{t.name.split(' ').map(x=>x[0]).join('')}</span><div><b>{t.name}</b><small>Technician {t.id.toUpperCase()}</small></div></div>
     {schedule.filter(s=>s.technician===t.name).map(s=><div className="slot" key={s.visit_id}><span>{time(s.starts_at)}</span><div><b>{s.customer}</b><small>{s.visit_id}</small></div><Pill>{s.status}</Pill></div>)}

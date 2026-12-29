@@ -13,7 +13,7 @@ from pymongo.errors import PyMongoError
 from psycopg import Error as PostgresError, OperationalError
 from .db import connection, flush_outbox, mongo, mongo_scope_filter, public_scope, public_workspace, PublicSessionExpired
 from .seed import seed
-from .queries import SCHEDULE_QUERY, HUMAN_HANDOFF_QUERY
+from .queries import SCHEDULE_QUERY, HUMAN_HANDOFF_QUERY, DASHBOARD_QUERY
 from .scheduling import existing_event, EventConflict, UnknownVisit
 from .workflow import workflow, CALL_OPENING
 from .scheduling import timetable
@@ -308,7 +308,18 @@ def overview():
                   JOIN customers c ON c.id=w.customer_id LEFT JOIN slot_offers o ON o.waiting_id=w.id ORDER BY priority""").fetchall(),
                 "reviews": conn.execute("SELECT count(*) AS n FROM review_items WHERE resolved_by IS NULL").fetchone()["n"],
                 "customers": conn.execute("""SELECT v.id AS visit_id,c.name,c.opted_out,v.status
-                  FROM visits v JOIN customers c ON c.id=v.customer_id ORDER BY v.id""").fetchall()}
+                  FROM schedule a JOIN visits v ON v.id=a.visit_id
+                  JOIN customers c ON c.id=v.customer_id ORDER BY v.id""").fetchall()}
+
+
+@app.get("/api/dashboard")
+def dashboard():
+    with connection() as conn:
+        result = conn.execute(DASHBOARD_QUERY).fetchone()
+    payload = result["jsonb_build_object"]
+    payload["opening_message"] = CALL_OPENING
+    payload["reviews"] = payload.pop("reviews_list")
+    return payload
 
 
 @app.get("/api/schedule")

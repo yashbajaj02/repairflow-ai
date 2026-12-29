@@ -82,7 +82,7 @@ def test_negated_reschedule_and_unconsented_manual_cancel_do_not_move_booking(se
 
 
 def test_overview_active_statuses_sum_to_scheduled_visits(seeded):
-    from backend.main import overview
+    from backend.main import dashboard, overview
 
     offered = call("2")["promoted_visit"]
     assert call("1", offered)["next_step"] == "confirmed"
@@ -93,3 +93,7 @@ def test_overview_active_statuses_sum_to_scheduled_visits(seeded):
     assert sum(row["count"] for row in result["status_counts"]) == result["visits"]
     assert "cancelled" not in {row["status"] for row in result["status_counts"]}
     assert result["cancelled_visits"] == 1
+    compact = dashboard()
+    assert compact["visits"] == result["visits"] == len(compact["schedule"])
+    assert sum(row["count"] for row in compact["status_counts"]) == compact["visits"]
+    assert len(compact["customers"]) == 11
