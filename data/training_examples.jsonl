@@ -1,0 +1,10 @@
+{"input":"हाँ, कल आ जाइए। समस्या: फ्रिज ठंडा नहीं कर रहा, पास: सिटी मॉल, दोपहर 3 बजे","output":{"intent":"confirm","language":"hi","appliance_problem":"फ्रिज ठंडा नहीं कर रहा","landmark":"सिटी मॉल","preferred_time":"15:00"}}
+{"input":"मैं घर पर नहीं रहूँगा, शाम 4 बजे कर दीजिए","output":{"intent":"reschedule","language":"hi","appliance_problem":null,"landmark":null,"preferred_time":"16:00"}}
+{"input":"मशीन से जलने की गंध आ रही है","output":{"intent":"urgent","language":"hi","appliance_problem":"मशीन से जलने की गंध आ रही है","landmark":null,"preferred_time":null}}
+{"input":"कल की विजिट रद्द कर दीजिए","output":{"intent":"cancel","language":"hi","appliance_problem":null,"landmark":null,"preferred_time":null}}
+{"input":"मुझे दोबारा कॉल मत करना","output":{"intent":"opt_out","language":"hi","appliance_problem":null,"landmark":null,"preferred_time":null}}
+{"input":"Confirm tomorrow. Problem: washer leaks, landmark: City Mall, 10 AM","output":{"intent":"confirm","language":"en","appliance_problem":"washer leaks","landmark":"City Mall","preferred_time":"10:00"}}
+{"input":"Please reschedule to 2 PM. Problem: fridge not cooling, landmark: Park Gate","output":{"intent":"reschedule","language":"en","appliance_problem":"fridge not cooling","landmark":"Park Gate","preferred_time":"14:00"}}
+{"input":"Come sometime after lunch, maybe","output":{"intent":"ambiguous","language":"en","appliance_problem":null,"landmark":null,"preferred_time":null}}
+{"input":"How much will the repair cost?","output":{"intent":"question","language":"en","appliance_problem":null,"landmark":null,"preferred_time":null}}
+{"input":"Do not call me again","output":{"intent":"opt_out","language":"en","appliance_problem":null,"landmark":null,"preferred_time":null}}

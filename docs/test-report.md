@@ -1,0 +1,30 @@
+# Verification report
+
+Local verification on 29 December 2026 used Python 3.12, PostgreSQL and MongoDB 7. The services ran as local user-space processes because Docker was unavailable in the verification environment. Docker Compose is provided for reproducible setup.
+
+## Assignment scenarios
+
+The scenario runner executed each case against a fresh PostgreSQL schema with the local extractor. All eight passed.
+
+| Case | Expected | Actual | Result |
+| --- | --- | --- | --- |
+| Press 7 | Retry | Retry | Pass |
+| No answer | Human follow-up | Human review | Pass |
+| Confirm, then not home | Revoke confirmation and request a new time | Confirmed, then human review | Pass |
+| Maybe after lunch | Request a specific time or review | Human review | Pass |
+| Full slot | Offer alternatives without double booking | Human review with available times | Pass |
+| Burning smell | Urgent human review | Human review | Pass |
+| Unknown repair price | Acknowledge missing evidence and escalate | Human review | Pass |
+| Do not call again | Save opt-out | Opt-out | Pass |
+
+## Additional checks
+
+The pytest suite checks cancellation and promotion, rescheduling, a single-slot concurrent race, duplicate event replay and conflicts, opt-out enforcement, timeout and invalid extraction handling, MongoDB delivery and retry, manual resolution, structured output validation and JSONL schema validity.
+
+Run `.venv/bin/python -m pytest -q` with both databases running. The dashboard was built with `corepack pnpm --dir frontend build` and exercised in Chrome through the call, schedule, review, scenario and evidence screens. The captioned demo was captured from the running app and verified as 180 seconds with ffprobe.
+
+Both local database processes were restarted after writing demo records. The API returned 10 schedule rows and existing MongoDB handoff documents after restart. A simulated MongoDB outage retained the event in the outbox and replay delivered it on recovery.
+
+## External verification
+
+The LangChain adapter was tested with a fake ChatGroq response and invalid structured output. Real Groq calls and LangSmith traces remain unverified until keys are configured. The trace script exited with a missing-key message and created no traces. No external calls or trace links are claimed in this report.
