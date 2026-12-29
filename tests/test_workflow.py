@@ -154,6 +154,19 @@ def test_mongo_outage_retains_event_for_retry(seeded):
     assert mongo().decision_logs.find_one({"_id": event})["next_step"] == "human_review"
 
 
+def test_stream_reports_real_stages_and_replays(seeded):
+    from backend.main import CallInput, stream_call
+    payload = CallInput(event_id=str(uuid4()), visit_id="v1", text="burning smell")
+    frames = list(stream_call(payload))
+    assert [f.splitlines()[0] for f in frames] == [
+        "event: started", "event: stage", "event: stage", "event: stage", "event: result"]
+    assert '"stage": "human_review"' in frames[-2]
+    assert '"next_step": "human_review"' in frames[-1]
+    assert list(stream_call(payload))[0].startswith("event: result")
+    conflict = payload.model_copy(update={"text": "2"})
+    assert list(stream_call(conflict))[0].startswith("event: error")
+
+
 def test_manual_resolution(seeded):
     result = invoke("burning smell", event="review-1")
     assert result["next_step"] == "human_review"

@@ -24,6 +24,29 @@ async function request(path, body) {
   if (!response.ok) { const err = await response.json().catch(()=>({})); throw new Error(typeof err.detail === 'string' ? err.detail : 'Request failed ('+response.status+')'); }
   return response.json();
 }
+async function streamCall(body, onStage) {
+  const response = await fetch(API+'/calls/stream', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  if (!response.ok || !response.body) throw new Error('Unable to start the workflow.');
+  const reader=response.body.getReader(), decoder=new TextDecoder();
+  let buffer='', result=null;
+  while (true) {
+    const {value,done}=await reader.read();
+    buffer+=decoder.decode(value,{stream:!done});
+    const blocks=buffer.split('\n\n'); buffer=blocks.pop();
+    for (const block of blocks) {
+      const lines=block.split('\n'), kind=lines.find(l=>l.startsWith('event: '))?.slice(7);
+      const data=lines.find(l=>l.startsWith('data: '));
+      if(!data) continue;
+      const parsed=JSON.parse(data.slice(6));
+      if(kind==='stage') onStage(parsed.stage);
+      if(kind==='result') result=parsed;
+      if(kind==='error') throw new Error(parsed.message);
+    }
+    if(done) break;
+  }
+  if(!result) throw new Error('The workflow connection ended before a result arrived.');
+  return result;
+}
 const time = value => new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',hour:'numeric',minute:'2-digit'}).format(new Date(value));
 const tomorrow = () => {
   const parts = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
@@ -38,16 +61,21 @@ function App() {
   const [page,setPage]=useState('Overview'), [data,setData]=useState(null), [schedule,setSchedule]=useState([]), [reviews,setReviews]=useState([]);
   const [error,setError]=useState(''), [visit,setVisit]=useState('v1'), [text,setText]=useState(''), [history,setHistory]=useState([]);
   const [busy,setBusy]=useState(false), [cases,setCases]=useState(null), [evidence,setEvidence]=useState(null), [resolution,setResolution]=useState({});
+  const [liveStages,setLiveStages]=useState([]), [streaming,setStreaming]=useState(false);
+  const [pendingRequest,setPendingRequest]=useState(null);
   async function refresh() {
-    try { const [a,b,c]=await Promise.all([request('/overview'),request('/schedule'),request('/reviews')]); setData(a);setSchedule(b);setReviews(c);setError(''); }
+    try { const [a,b,c]=await Promise.all([request('/overview'),request('/schedule'),request('/reviews')]); setData(a);setSchedule(b);setReviews(c);setError(old=>old.endsWith('Check the backend and PostgreSQL services.')?'':old); }
     catch(e){setError(e.message+' · Check the backend and PostgreSQL services.');}
   }
   useEffect(()=>{refresh(); const timer=setInterval(refresh,15000); return ()=>clearInterval(timer);},[]);
   async function send(value=text) {
     if (!value.trim() || busy) return;
-    setBusy(true);setError('');
-    try {const r=await request('/calls',{visit_id:visit,text:value,event_id:crypto.randomUUID()});setHistory(h=>[r,...h]);setText('');await refresh();}
-    catch(e){setError(e.message);} finally{setBusy(false);}
+    await runCall({visit_id:visit,text:value,event_id:crypto.randomUUID()});
+  }
+  async function runCall(payload) {
+    setBusy(true);setStreaming(true);setError('');setLiveStages([]);
+    try {const r=await streamCall(payload,stage=>setLiveStages(s=>[...s,stage]));setHistory(h=>[r,...h]);setPendingRequest(null);setText('');await refresh();}
+    catch(e){setPendingRequest(payload);setError(e.message);} finally{setBusy(false);setStreaming(false);}
   }
   async function runTests() {setBusy(true);try{setCases(await request('/scenarios',{}));setError('');}catch(e){setError(e.message);}finally{setBusy(false);}}
   async function loadEvidence(){try{setEvidence(await request('/evidence'));setError('');}catch(e){setError(e.message);}}
@@ -64,7 +92,7 @@ function App() {
     <div className="techname"><span className="avatar">{t.name.split(' ').map(x=>x[0]).join('')}</span><div><b>{t.name}</b><small>Technician {t.id.toUpperCase()}</small></div></div>
     {schedule.filter(s=>s.technician===t.name).map(s=><div className="slot" key={s.visit_id}><span>{time(s.starts_at)}</span><div><b>{s.customer}</b><small>{s.visit_id}</small></div><Pill>{s.status}</Pill></div>)}
   </div>)}</div>;
-  const timeline=latest?<><div className="timeline">{latest.stages.map((s,i)=><div className="stage" key={i}><span>{i+1}</span><div><b>{s.replaceAll('_',' ')}</b><small>Completed</small></div></div>)}</div>
+  const timeline=streaming?<><div className="timeline">{liveStages.map((s,i)=><div className="stage" key={i}><span>{i+1}</span><div><b>{s.replaceAll('_',' ')}</b><small>Completed</small></div></div>)}<div className="stage"><span>…</span><div><b>Processing</b><small>Request in progress</small></div></div></div></>:latest?<><div className="timeline">{latest.stages.map((s,i)=><div className="stage" key={i}><span>{i+1}</span><div><b>{s.replaceAll('_',' ')}</b><small>Completed</small></div></div>)}</div>
     <div className="decision"><Pill>{latest.next_step}</Pill><p>{latest.reason}</p></div></>:<p className="empty">Run a simulated response to see the agent stages.</p>;
   return <div className="shell"><aside><div className="brand"><span className="brandmark">R</span><div><strong>RepairFlow</strong><small>AI WORKSPACE</small></div></div>
     <div className="navlabel">WORKSPACE</div><nav>{links.map(([label,icon])=><button key={label} className={page===label?'active':''} onClick={()=>navigate(label)}><Icon name={icon}/>{label}</button>)}</nav>
@@ -72,7 +100,7 @@ function App() {
     <main><div className="topbar"><span>Workspace / <b>{page}</b></span><span className="date">{tomorrow()} · Tomorrow</span></div>
     <div className="content"><div className="heading"><div className="eyebrow">SHRAMII · REPAIR OPERATIONS</div><h1>{page}</h1>
     <p>{({'Overview':'Tomorrow’s visits and technician workload at a glance.','Call simulator':'Simulate a customer response and inspect the decision.','Agent workflow':'Inspect the stages and structured output from your latest run.','Technician schedule':'Live assignments and waiting-list status.','Human review':'Resolve requests that need a person to make the decision.','Test scenarios':'Run the eight assignment cases against isolated database schemas.','Database evidence':'Inspect the live PostgreSQL query and MongoDB documents.'})[page]}</p></div>
-    {error&&<div className="error" role="alert">{error}</div>}
+    {error&&<div className="error" role="alert">{error} {pendingRequest&&<button className="secondary" disabled={busy} onClick={()=>runCall(pendingRequest)}>Retry same event</button>}</div>}
     {page==='Overview'&&<>
       <div className="metrics">{[['Scheduled visits',data?.visits,'calendar'],['Technicians',data?.technicians.length,'person'],['Waiting customers',data?.waiting.filter(w=>w.status==='waiting').length,'flow'],['Human review',data?.reviews,'check']].map(([label,n,icon])=><div className="metric" key={label}><div className="metricicon"><Icon name={icon}/></div><strong>{n??'—'}</strong><small>{label}</small></div>)}</div>
       <Panel title="Visit status" sub="Current records in PostgreSQL">{data?.status_counts.map(x=><div className="statusrow" key={x.status}><Pill>{x.status}</Pill><b>{x.count}</b></div>)}</Panel>

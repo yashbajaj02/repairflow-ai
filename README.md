@@ -49,6 +49,8 @@ An explicit cancellation or successful reschedule promotes the first eligible wa
 
 Use Call simulator to press 1, 2, 3 or 7, simulate no answer, or enter Hindi or English text. For example, confirm a visit and then enter “Actually, I will not be home”. Agent workflow displays the stages and JSON. Technician schedule shows committed assignments and waiting-list status. Human review records a note and a resolution. Test scenarios runs all eight cases in isolated PostgreSQL schemas. Database evidence displays the live SQL query and MongoDB documents.
 
+The simulator streams actual graph stage completions over server-sent events. If the connection fails, use Retry same event to safely recover the recorded result.
+
 The schedule query is in `backend/queries.py`. In MongoDB, run
 
 ```javascript
@@ -68,7 +70,7 @@ The video uses screenshots captured from the running dashboard with timed captio
 
 ## API and limitations
 
-`POST /api/calls` accepts `visit_id`, `text` and an optional `event_id`. Reuse the same event ID and content on retries. Reusing an ID with different content returns 409. `GET /api/overview`, `/api/schedule`, `/api/reviews` and `/api/evidence` expose the current view. `POST /api/reviews/{event_id}/resolve` accepts an action and note. `POST /api/scenarios` runs the cases and `POST /api/logs/flush` retries delivery.
+`POST /api/calls` accepts `visit_id`, `text` and an optional `event_id`. The same payload sent to `POST /api/calls/stream` returns a stream of stage and result events. Reuse the same event ID and content on retries. Reusing an ID with different content returns 409 on the JSON endpoint or an error event on the stream. `GET /api/overview`, `/api/schedule`, `/api/reviews` and `/api/evidence` expose the current view. `POST /api/reviews/{event_id}/resolve` accepts an action and note. `POST /api/scenarios` runs the cases and `POST /api/logs/flush` retries delivery.
 
 This is a local text simulation. It has no telephony, authentication or production deployment. The scheduler uses one-hour slots for a single day, and a transaction-level advisory lock serializes mutations. Production authentication, consent policy and deployment controls are described in the integration design.
 

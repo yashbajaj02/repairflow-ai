@@ -1,9 +1,11 @@
 from contextlib import asynccontextmanager
 import asyncio
+import json
 from uuid import uuid4
 from typing import Literal
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from pymongo.errors import PyMongoError
 from psycopg import OperationalError
@@ -60,16 +62,53 @@ def execute(payload, **extra):
             result = prior
         else:
             result = workflow.invoke(payload.model_dump() | extra)["result"]
-        try:
-            flush_outbox()
-            result = {**result, "log_delivery": "delivered"}
-        except PyMongoError:
-            result = {**result, "log_delivery": "pending"}
-        return result
+        return deliver(result)
     except EventConflict as exc:
         raise HTTPException(409, str(exc)) from exc
     except UnknownVisit as exc:
         raise HTTPException(404, "Visit not found") from exc
+
+
+def deliver(result):
+    try:
+        flush_outbox()
+        return {**result, "log_delivery": "delivered"}
+    except PyMongoError:
+        return {**result, "log_delivery": "pending"}
+
+
+def stream_call(payload):
+    """Stream actual LangGraph node updates and the committed result as SSE."""
+    def event(kind, data):
+        return "event: " + kind + "\n" + "data: " + json.dumps(data, ensure_ascii=False) + "\n\n"
+    try:
+        prior = existing_event(payload.event_id, payload.visit_id, payload.text)
+        if prior:
+            yield event("result", deliver(prior))
+            return
+        yield event("started", {"stage": "calling"})
+        result = None
+        for update in workflow.stream(payload.model_dump(), stream_mode="updates"):
+            for stage, values in update.items():
+                yield event("stage", {"stage": stage})
+                if "result" in values:
+                    result = values["result"]
+        if result is None:
+            yield event("error", {"message": "Workflow ended without a decision."})
+        else:
+            yield event("result", deliver(result))
+    except EventConflict:
+        yield event("error", {"message": "Event ID reused with different content."})
+    except UnknownVisit:
+        yield event("error", {"message": "Visit not found."})
+    except Exception as exc:
+        yield event("error", {"message": "Workflow failed (" + type(exc).__name__ + "). Retry with the same event ID."})
+
+
+@app.post("/api/calls/stream")
+def call_stream(payload: CallInput):
+    return StreamingResponse(stream_call(payload), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 @app.get("/api/overview")
