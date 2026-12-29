@@ -38,11 +38,13 @@ uv run --no-project --env-file .env.cloud.local .venv/bin/python -m backend.clou
 
 This creates the private `repairflow` schema and seeds 10 visits, 3 technicians and 4 waiting customers if it is empty. It also provisions a separate `rf_scenarios` schema for tests and revokes public, anonymous and authenticated access to both schemas. It does not reset existing demo records. Run it before opening the deployment. The database role needs schema creation permission during setup. Add the same URLs as sensitive Vercel environment variables and redeploy after saving them.
 
+If the schemas were already provisioned, skip initialization. The runtime role needs schema usage and table read/write access in both schemas, plus `TRUNCATE` on the scenario tables for isolated resets. It does not need schema creation permission.
+
 Import the repository in Vercel, confirm the Services settings and deploy. Redeploy after changing environment variables. The root `vercel.json` contains the routing. The browser calls relative `/api` paths. Local development uses the Vite proxy to local FastAPI.
 
 ## Verify the actual deployment
 
-Open the URL shown by Vercel. Confirm the workspace asks for the token and that an unauthenticated request to `/api/overview` returns 401. Unlock the dashboard and check the initial counts. Simulate a confirmation, then cancel the same visit and inspect the waiting-list promotion. Run all eight scenarios and inspect the PostgreSQL and MongoDB evidence screens. If MongoDB delivery is pending, use Retry pending logs on the evidence screen.
+Open the URL shown by Vercel. Confirm the workspace asks for the token and that an unauthenticated request to `/api/overview` returns 401. The protected `/api/readiness` endpoint reports connectivity for each database without returning credentials. Unlock the dashboard and check the initial counts. Simulate a confirmation, then cancel the same visit and inspect the waiting-list promotion. Run all eight scenarios and inspect the PostgreSQL and MongoDB evidence screens. If MongoDB delivery is pending, use Retry pending logs on the evidence screen.
 
 Only add the deployment URL to the README after these checks pass. A healthy landing page alone does not verify the API and databases.
 

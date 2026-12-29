@@ -10,3 +10,5 @@ CLOUD_MODE = bool(os.getenv("VERCEL")) or os.getenv("REPAIRFLOW_CLOUD", "").lowe
 DEMO_ACCESS_TOKEN = os.getenv("DEMO_ACCESS_TOKEN", "")
 MODEL_DAILY_LIMIT = int(os.getenv("MODEL_DAILY_LIMIT", "0"))
 CLOUD_DATABASES_CONFIGURED = bool(os.getenv("DATABASE_URL") and os.getenv("MONGO_URL"))
+POSTGRES_CONFIGURED = bool(os.getenv("DATABASE_URL"))
+MONGO_CONFIGURED = bool(os.getenv("MONGO_URL"))

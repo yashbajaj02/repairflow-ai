@@ -16,7 +16,8 @@ from .queries import SCHEDULE_QUERY, HUMAN_HANDOFF_QUERY
 from .scheduling import existing_event, EventConflict, UnknownVisit
 from .workflow import workflow
 from .scenarios import run_all, run_cloud_all
-from .config import CLOUD_MODE, DEMO_ACCESS_TOKEN, CLOUD_DATABASES_CONFIGURED
+from .config import (CLOUD_MODE, DEMO_ACCESS_TOKEN, CLOUD_DATABASES_CONFIGURED,
+                     POSTGRES_CONFIGURED, MONGO_CONFIGURED)
 from .security import authorized, request_limit, consume, LimitExceeded
 from datetime import datetime, timedelta, timezone
 
@@ -65,7 +66,7 @@ async def protect_cloud(request: Request, call_next):
             return JSONResponse({"detail": "Demo access is not configured"}, status_code=503)
         if not authorized(request.headers.get("x-demo-token", "")):
             return JSONResponse({"detail": "Demo access required"}, status_code=401)
-        if not CLOUD_DATABASES_CONFIGURED:
+        if not CLOUD_DATABASES_CONFIGURED and not (path == "/api/readiness" and POSTGRES_CONFIGURED):
             return JSONResponse({"detail": "Cloud demo databases are not configured"}, status_code=503)
         # Vercel supplies this header. The global limit also applies if a client IP changes.
         client = request.headers.get("x-vercel-forwarded-for", "unknown").split(",")[0].strip()
@@ -95,6 +96,27 @@ def health():
 def session(request: Request):
     return {"protected": CLOUD_MODE,
             "authorized": not CLOUD_MODE or authorized(request.headers.get("x-demo-token", ""))}
+
+
+@app.get("/api/readiness")
+def readiness():
+    """Report connectivity without exposing connection details or customer records."""
+    postgres_ok = False
+    mongo_ok = False
+    if POSTGRES_CONFIGURED or not CLOUD_MODE:
+        try:
+            with connection() as conn:
+                conn.execute("SELECT 1 FROM visits LIMIT 1")
+            postgres_ok = True
+        except OperationalError:
+            pass
+    if MONGO_CONFIGURED or not CLOUD_MODE:
+        try:
+            mongo().command("ping")
+            mongo_ok = True
+        except PyMongoError:
+            pass
+    return {"postgres": postgres_ok, "mongo": mongo_ok, "ready": postgres_ok and mongo_ok}
 
 
 class CallInput(BaseModel):
