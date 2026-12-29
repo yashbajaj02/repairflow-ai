@@ -1,5 +1,6 @@
 """Create genuine LangSmith traces using your configured credentials."""
 import os
+import time
 from unittest.mock import patch
 from uuid import uuid4
 from backend.config import EXTRACTION_MODE
@@ -7,6 +8,11 @@ from backend.db import isolated_schema
 from backend.seed import seed
 from backend.workflow import workflow
 from langsmith import Client, traceable, tracing_context
+from langsmith.utils import LangSmithNotFoundError
+
+
+class DiagnosticFailure(RuntimeError):
+    pass
 
 
 @traceable(name="RepairFlow successful confirmation")
@@ -27,7 +33,7 @@ def failed():
                                       "text": "Please move my visit"})["result"]
         if result["next_step"] != "human_review":
             raise AssertionError("Expected human handoff")
-        raise RuntimeError("Intentional diagnostic failure after verified human handoff")
+        raise DiagnosticFailure("Intentional diagnostic failure after verified human handoff")
 
 
 def main():
@@ -40,12 +46,22 @@ def main():
         try:
             with tracing_context(enabled=True, project_name=project, client=client):
                 fn(langsmith_extra={"run_id": run_id})
-        except RuntimeError as exc:
-            if fn is successful:
-                raise
+        except DiagnosticFailure as exc:
             print(exc)
         client.flush()
-        run = client.read_run(run_id)
+        # Trace ingestion can lag behind the client flush.
+        for attempt in range(8):
+            try:
+                run = client.read_run(run_id)
+                break
+            except LangSmithNotFoundError:
+                if attempt == 7:
+                    raise
+                time.sleep(min(2 ** attempt, 8))
+        if fn is successful and run.error:
+            raise RuntimeError("Successful trace contains an error: " + run.error)
+        if fn is failed and not run.error:
+            raise RuntimeError("Failed diagnostic trace was not marked as failed")
         print(fn.__name__, client.get_run_url(run=run, project_name=project))
 
 
