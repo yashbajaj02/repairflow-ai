@@ -5,7 +5,7 @@ The repository uses Vercel Services to route `/api/*` to FastAPI and other paths
 ## Free accounts and resources
 
 1. Use Vercel Hobby for this personal demo. Import `yashbajaj02/repairflow-ai` from GitHub at the repository root. Use the Services configuration and keep paid add-ons disabled.
-2. Create a separate Neon Free project for the demo. Copy its pooled PostgreSQL connection string with TLS.
+2. Create a separate free PostgreSQL project for the demo. For Supabase, choose the transaction pooler connection string under **Connect** and add `sslmode=require`. For Neon Free, use its pooled connection string with TLS. Keep the database password private.
 3. Create a separate MongoDB Atlas Free (M0) cluster and a database user with read/write access only to `repairflow_demo`. Copy the `mongodb+srv` driver connection string and URL-encode the password if needed.
 4. Configure Atlas network access for the Vercel runtime. Hobby egress addresses may change. If you allow `0.0.0.0/0`, use a strong unique password, TLS and a narrowly scoped user. If broad network access is unacceptable, arrange approved network access before deploying.
 5. Check the provider dashboards for free-plan limits. Keep paid upgrades, backups and add-ons disabled.
@@ -16,7 +16,7 @@ In Vercel Project Settings → Environment Variables, set the following for the 
 
 | Variable | Value |
 | --- | --- |
-| `DATABASE_URL` | Neon pooled PostgreSQL URL with TLS |
+| `DATABASE_URL` | Supabase transaction pooler or Neon pooled PostgreSQL URL with TLS |
 | `MONGO_URL` | Atlas SRV connection string |
 | `MONGO_DB` | `repairflow_demo` |
 | `DEMO_ACCESS_TOKEN` | A random value of at least 32 characters |
@@ -36,7 +36,7 @@ Create a local `.env.cloud.local` file with the cloud `DATABASE_URL`, `MONGO_URL
 uv run --no-project --env-file .env.cloud.local .venv/bin/python -m backend.cloud_setup
 ```
 
-This creates the main schema and seeds 10 visits, 3 technicians and 4 waiting customers if the database is empty. It also provisions a separate PostgreSQL schema for scenario tests. It does not reset existing demo records. Run it before opening the deployment. The database role needs schema creation permission during setup. Add the same URLs as sensitive Vercel environment variables and redeploy after saving them.
+This creates the private `repairflow` schema and seeds 10 visits, 3 technicians and 4 waiting customers if it is empty. It also provisions a separate `rf_scenarios` schema for tests and revokes public, anonymous and authenticated access to both schemas. It does not reset existing demo records. Run it before opening the deployment. The database role needs schema creation permission during setup. Add the same URLs as sensitive Vercel environment variables and redeploy after saving them.
 
 Import the repository in Vercel, confirm the Services settings and deploy. Redeploy after changing environment variables. The root `vercel.json` contains the routing. The browser calls relative `/api` paths. Local development uses the Vite proxy to local FastAPI.
 
@@ -52,4 +52,4 @@ The cloud entrypoint never starts the local background worker or seeds on reques
 
 Authenticated API requests have global and per-client minute limits. Scenario runs have an additional global limit and use a serialized, pre-provisioned sandbox. Request bodies are limited at the application layer. Platform invocations can still consume Hobby allowances, including rejected requests. Monitor Vercel usage and disable the deployment if it is abused.
 
-Official references are [Vercel Services](https://vercel.com/docs/services), [Neon pooling](https://neon.com/docs/connect/connection-pooling) and [Atlas Free clusters](https://www.mongodb.com/docs/atlas/tutorial/deploy-free-tier-cluster/).
+Official references are [Vercel Services](https://vercel.com/docs/services), [Supabase connections](https://supabase.com/docs/guides/database/connecting-to-postgres), [Neon pooling](https://neon.com/docs/connect/connection-pooling) and [Atlas Free clusters](https://www.mongodb.com/docs/atlas/tutorial/deploy-free-tier-cluster/).

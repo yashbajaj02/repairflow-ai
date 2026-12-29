@@ -9,7 +9,7 @@ from psycopg.rows import dict_row
 from pymongo import MongoClient
 from .config import DATABASE_URL, MONGO_URL, MONGO_DB, CLOUD_MODE
 
-_schema = ContextVar("repairflow_schema", default="public")
+_schema = ContextVar("repairflow_schema", default="repairflow" if CLOUD_MODE else "public")
 
 
 @contextmanager

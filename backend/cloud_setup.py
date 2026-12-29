@@ -1,6 +1,7 @@
 """Run once locally against a dedicated cloud demo database after configuring URLs."""
 from ipaddress import ip_address
 from urllib.parse import urlsplit, parse_qs
+from psycopg import sql
 from .config import DATABASE_URL, MONGO_URL, MONGO_DB, CLOUD_MODE
 from .db import connection, migrate, named_schema, mongo
 from .seed import seed
@@ -28,10 +29,17 @@ def validate_cloud_config():
 def main():
     validate_cloud_config()
     mongo().command("ping")
+    # Keep operational tables outside the public schema exposed by Supabase APIs.
+    with connection() as conn:
+        for schema in ("repairflow", "rf_scenarios"):
+            conn.execute(sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(sql.Identifier(schema)))
+            conn.execute(sql.SQL("REVOKE ALL ON SCHEMA {} FROM PUBLIC").format(sql.Identifier(schema)))
+            for role in ("anon", "authenticated"):
+                if conn.execute("SELECT 1 FROM pg_roles WHERE rolname=%s", (role,)).fetchone():
+                    conn.execute(sql.SQL("REVOKE ALL ON SCHEMA {} FROM {}").format(
+                        sql.Identifier(schema), sql.Identifier(role)))
     migrate()
     seed(migrate_schema=False)
-    with connection() as conn:
-        conn.execute("CREATE SCHEMA IF NOT EXISTS rf_scenarios")
     with named_schema("rf_scenarios"):
         migrate()
     print("Cloud demo schema and scenario sandbox are ready.")
