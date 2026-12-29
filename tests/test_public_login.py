@@ -14,7 +14,7 @@ def test_public_pin_login_is_separate_from_owner(monkeypatch):
     monkeypatch.setattr(main, "public_limit", lambda *a, **k: None)
     token = "a" * 43
     monkeypatch.setattr(public_demo, "create_session", lambda pin: token if pin == "1234" else None)
-    monkeypatch.setattr(public_demo, "lookup", lambda value: (0, "digest") if value == token else None)
+    monkeypatch.setattr(public_demo, "authorize", lambda value, client: (0, "digest") if value == token else None)
     with TestClient(main.app) as client:
         assert client.post("/api/public/session", json={"pin": "0000"}).status_code == 401
         response = client.post("/api/public/session", json={"pin": "1234"})

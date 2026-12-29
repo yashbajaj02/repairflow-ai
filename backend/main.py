@@ -3,13 +3,14 @@ import asyncio
 import json
 from uuid import uuid4
 from typing import Literal
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, BackgroundTasks
 from fastapi import Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse, JSONResponse
+from starlette.background import BackgroundTask
 from pydantic import BaseModel, Field
 from pymongo.errors import PyMongoError
-from psycopg import OperationalError
+from psycopg import Error as PostgresError, OperationalError
 from .db import connection, flush_outbox, mongo, mongo_scope_filter, public_scope, public_workspace, PublicSessionExpired
 from .seed import seed
 from .queries import SCHEDULE_QUERY, HUMAN_HANDOFF_QUERY
@@ -18,7 +19,7 @@ from .workflow import workflow
 from .scenarios import run_all, run_cloud_all
 from .config import (CLOUD_MODE, DEMO_ACCESS_TOKEN, CLOUD_DATABASES_CONFIGURED,
                      POSTGRES_CONFIGURED, MONGO_CONFIGURED, PUBLIC_DEMO_ENABLED, CRON_SECRET)
-from .security import authorized, request_limit, consume, LimitExceeded, public_limit
+from .security import authorized, request_limit, consume, LimitExceeded, public_limit, cleanup_rate_limits
 from . import public_demo
 from .agents import offline_extraction
 from langsmith import tracing_context
@@ -75,8 +76,7 @@ async def protect_cloud(request: Request, call_next):
                 return JSONResponse({"detail": "Demo access required"}, status_code=401)
             try:
                 client = request.headers.get("x-vercel-forwarded-for", "unknown").split(",")[0].strip()[:128]
-                await asyncio.to_thread(public_limit, client, public_demo.token_hash(token))
-                scope = await asyncio.to_thread(public_demo.lookup, token)
+                scope = await asyncio.to_thread(public_demo.authorize, token, client)
             except LimitExceeded:
                 return JSONResponse({"detail": "Demo request limit reached. Try again later."}, status_code=429)
             except OperationalError:
@@ -127,8 +127,7 @@ def session(request: Request):
     if CLOUD_MODE and PUBLIC_DEMO_ENABLED and not owner and public_demo.token_hash(token):
         try:
             client = request.headers.get("x-vercel-forwarded-for", "unknown").split(",")[0].strip()[:128]
-            public_limit(client, public_demo.token_hash(token))
-            public = bool(public_demo.lookup(token))
+            public = bool(public_demo.authorize(token, client))
         except (LimitExceeded, OperationalError):
             pass
     result = {"protected": CLOUD_MODE, "authorized": not CLOUD_MODE or owner or public}
@@ -177,7 +176,9 @@ def cleanup(request: Request):
     if len(CRON_SECRET) < 32 or not hmac.compare_digest(supplied.encode(), ("Bearer " + CRON_SECRET).encode()):
         raise HTTPException(401, "Maintenance access required")
     try:
-        return {"cleaned": public_demo.cleanup_expired()}
+        cleaned = public_demo.cleanup_expired()
+        cleanup_rate_limits()
+        return {"cleaned": cleaned, "owner_logs_delivered": safe_flush(limit=20)}
     except PyMongoError as exc:
         raise HTTPException(503, "Cleanup will be retried") from exc
 
@@ -230,13 +231,18 @@ def execute(payload, **extra):
 
 
 def deliver(result):
+    # The decision and outbox entry are already committed. Mongo delivery is deferred.
+    with connection() as conn:
+        row = conn.execute("SELECT delivered FROM outbox WHERE event_id=%s", (result["event_id"],)).fetchone()
+    return {**result, "log_delivery": "delivered" if row and row["delivered"] else "pending"}
+
+
+def safe_flush(limit=3):
     try:
-        flush_outbox(limit=3 if CLOUD_MODE else 20)
-        with connection() as conn:
-            row = conn.execute("SELECT delivered FROM outbox WHERE event_id=%s", (result["event_id"],)).fetchone()
-        return {**result, "log_delivery": "delivered" if row and row["delivered"] else "pending"}
-    except PyMongoError:
-        return {**result, "log_delivery": "pending"}
+        return flush_outbox(limit=limit)
+    except (PyMongoError, PostgresError, PublicSessionExpired):
+        # The committed outbox remains available for a later retry.
+        return None
 
 
 def stream_call(payload):
@@ -269,7 +275,7 @@ def stream_call(payload):
 
 @app.post("/api/calls/stream")
 def call_stream(payload: CallInput):
-    return StreamingResponse(stream_call(payload), media_type="text/event-stream",
+    return StreamingResponse(stream_call(payload), media_type="text/event-stream", background=BackgroundTask(safe_flush),
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
@@ -300,18 +306,22 @@ def reviews():
 
 
 @app.post("/api/calls")
-def call(payload: CallInput):
-    return execute(payload)
+def call(payload: CallInput, background: BackgroundTasks):
+    result = execute(payload)
+    background.add_task(safe_flush)
+    return result
 
 
 @app.post("/api/reviews/{event_id}/resolve")
-def resolve(event_id: str, payload: Resolution):
+def resolve(event_id: str, payload: Resolution, background: BackgroundTasks):
     with connection() as conn:
         row = conn.execute("SELECT visit_id FROM review_items WHERE event_id=%s", (event_id,)).fetchone()
     if not row:
         raise HTTPException(404, "Review not found")
     call_input = CallInput(visit_id=row["visit_id"], event_id=payload.event_id, text=payload.note)
-    return execute(call_input, resolve_id=event_id, manual_action=payload.action)
+    result = execute(call_input, resolve_id=event_id, manual_action=payload.action)
+    background.add_task(safe_flush)
+    return result
 
 
 @app.post("/api/scenarios")

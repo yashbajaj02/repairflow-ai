@@ -4,8 +4,10 @@ from uuid import uuid4
 from psycopg import sql
 from pathlib import Path
 from functools import lru_cache
+from threading import Lock
 import psycopg
 from psycopg.rows import dict_row
+from psycopg_pool import ConnectionPool
 from pymongo import MongoClient
 from .config import DATABASE_URL, MONGO_URL, MONGO_DB, CLOUD_MODE
 
@@ -14,6 +16,29 @@ CONTROL_SCHEMA = "repairflow" if CLOUD_MODE else "public"
 PUBLIC_PREFIX = "rf_public"
 PUBLIC_SLOTS = 4
 _public = ContextVar("repairflow_public", default=None)
+_pool = None
+_pool_lock = Lock()
+
+
+def postgres_pool():
+    """One bounded pool per process. Transactions always use SET LOCAL."""
+    global _pool
+    if _pool is None:
+        with _pool_lock:
+            if _pool is None:
+                _pool = ConnectionPool(DATABASE_URL, min_size=0, max_size=4, max_waiting=24,
+                    timeout=8, max_idle=30, max_lifetime=300, num_workers=2, open=True,
+                    kwargs={"row_factory": dict_row, "connect_timeout": 5,
+                            "prepare_threshold": None if CLOUD_MODE else 5})
+    return _pool
+
+
+def close_postgres_pool():
+    global _pool
+    with _pool_lock:
+        if _pool is not None:
+            _pool.close()
+            _pool = None
 
 
 class PublicSessionExpired(Exception):
@@ -71,16 +96,14 @@ def named_schema(name):
 
 @contextmanager
 def control_connection():
-    with psycopg.connect(DATABASE_URL, row_factory=dict_row, connect_timeout=5,
-                         prepare_threshold=None if CLOUD_MODE else 5) as conn:
+    with postgres_pool().connection() as conn:
         conn.execute(sql.SQL("SET LOCAL search_path TO {}").format(sql.Identifier(CONTROL_SCHEMA)))
         yield conn
 
 
 @contextmanager
 def connection():
-    with psycopg.connect(DATABASE_URL, row_factory=dict_row, connect_timeout=5,
-                         prepare_threshold=None if CLOUD_MODE else 5) as conn:
+    with postgres_pool().connection() as conn:
         scope = public_scope()
         if scope:
             row = conn.execute(sql.SQL("""SELECT slot FROM {}.public_demo_sessions
@@ -136,7 +159,7 @@ def flush_outbox(limit=20):
             for collection, part in ((db.conversations, "conversation"), (db.extracted_details, "extraction"),
                                      (db.decision_logs, "decision")):
                 collection.replace_one({"_id": key}, {"_id": key, **doc[part], **namespace}, upsert=True)
-            conn.execute("UPDATE outbox SET delivered=true WHERE event_id=%s", (key,))
+            conn.execute("UPDATE outbox SET delivered=true WHERE event_id=%s", (row["event_id"],))
     return len(rows)
 
 

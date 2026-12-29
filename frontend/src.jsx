@@ -1,4 +1,4 @@
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import './style.css';
 
@@ -67,18 +67,29 @@ function App() {
   const [busy,setBusy]=useState(false), [cases,setCases]=useState(null), [evidence,setEvidence]=useState(null), [resolution,setResolution]=useState({});
   const [liveStages,setLiveStages]=useState([]), [streaming,setStreaming]=useState(false);
   const [pendingRequest,setPendingRequest]=useState(null);
-  async function refresh() {
-    try { const [a,b,c]=await Promise.all([request('/overview'),request('/schedule'),request('/reviews')]); setData(a);setSchedule(b);setReviews(c);setError(old=>old.endsWith('Check the backend and PostgreSQL services.')?'':old); }
-    catch(e){setError(e.message+' · Check the backend and PostgreSQL services.');}
+  const refreshState=useRef({last:0,pending:null});
+  async function refresh(force=false) {
+    const state=refreshState.current;
+    if(state.pending) {await state.pending;if(!force) return;}
+    state.pending=(async()=>{
+      try { const [a,b,c]=await Promise.all([request('/overview'),request('/schedule'),request('/reviews')]); setData(a);setSchedule(b);setReviews(c);setError(old=>old.endsWith('Check the backend and PostgreSQL services.')?'':old);state.last=Date.now(); }
+      catch(e){setError(e.message+' · Check the backend and PostgreSQL services.');}
+    })();
+    try {await state.pending;} finally {state.pending=null;}
   }
-  useEffect(()=>{refresh(); const timer=setInterval(refresh,15000); return ()=>clearInterval(timer);},[]);
+  useEffect(()=>{
+    refresh();
+    const onReturn=()=>{if(document.visibilityState==='visible' && Date.now()-refreshState.current.last>60000) refresh();};
+    window.addEventListener('focus',onReturn);document.addEventListener('visibilitychange',onReturn);
+    return ()=>{window.removeEventListener('focus',onReturn);document.removeEventListener('visibilitychange',onReturn);};
+  },[]);
   async function send(value=text) {
     if (!value.trim() || busy) return;
     await runCall({visit_id:visit,text:value,event_id:crypto.randomUUID()});
   }
   async function runCall(payload) {
     setBusy(true);setStreaming(true);setError('');setLiveStages([]);
-    try {const r=await streamCall(payload,stage=>setLiveStages(s=>[...s,stage]));setHistory(h=>[r,...h]);setPendingRequest(null);setText('');await refresh();}
+    try {const r=await streamCall(payload,stage=>setLiveStages(s=>[...s,stage]));setHistory(h=>[r,...h]);setPendingRequest(null);setText('');await refresh(true);}
     catch(e){setPendingRequest(payload);setError(e.message);} finally{setBusy(false);setStreaming(false);}
   }
   async function runTests() {setBusy(true);try{setCases(await request('/scenarios',{}));setError('');}catch(e){setError(e.message);}finally{setBusy(false);}}
@@ -87,7 +98,7 @@ function App() {
     const r=resolution[id]||{};
     if(!r.note?.trim()) {setError('Enter a resolution note first.');return;}
     setBusy(true);
-    try {const out=await request('/reviews/'+encodeURIComponent(id)+'/resolve',{action:r.action||'close',note:r.note,event_id:crypto.randomUUID()});setHistory(h=>[out,...h]);await refresh();}
+    try {const out=await request('/reviews/'+encodeURIComponent(id)+'/resolve',{action:r.action||'close',note:r.note,event_id:crypto.randomUUID()});setHistory(h=>[out,...h]);await refresh(true);}
     catch(e){setError(e.message);}finally{setBusy(false);}
   }
   const latest=history[0];

@@ -21,14 +21,27 @@ def token_hash(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def lookup(token):
+def lookup(token, *, conn=None):
+    digest = token_hash(token)
+    if not digest:
+        return None
+    if conn is None:
+        with db.control_connection() as conn:
+            return lookup(token, conn=conn)
+    row = conn.execute("SELECT slot FROM public_demo_sessions WHERE session_hash=%s AND expires_at>now()",
+                       (digest,)).fetchone()
+    return (row["slot"], digest) if row else None
+
+
+def authorize(token, client):
+    """Charge all limits and validate the session in one transaction."""
+    from .security import public_limit
     digest = token_hash(token)
     if not digest:
         return None
     with db.control_connection() as conn:
-        row = conn.execute("SELECT slot FROM public_demo_sessions WHERE session_hash=%s AND expires_at>now()",
-                           (digest,)).fetchone()
-    return (row["slot"], digest) if row else None
+        public_limit(client, digest, conn=conn)
+        return lookup(token, conn=conn)
 
 
 def clear_tables(conn, slot):
@@ -64,7 +77,7 @@ def create_session(pin):
         if not row:
             raise RuntimeError("All demo workspaces are busy. Try again later.")
         slot = row["slot"]
-        clear_tables(conn, slot)
+        # Free slots are empty: cleanup clears them before releasing the lease.
         conn.execute("UPDATE public_demo_sessions SET session_hash=%s,expires_at=now()+%s WHERE slot=%s",
                      (digest, timedelta(minutes=SESSION_MINUTES), slot))
     try:

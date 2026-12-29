@@ -162,10 +162,11 @@ def test_mongo_outbox(seeded):
 
 
 def test_mongo_outage_retains_event_for_retry(seeded):
-    from backend.main import execute, CallInput
+    from backend.main import execute, CallInput, safe_flush
     event = str(uuid4())
     with patch("backend.main.flush_outbox", side_effect=ServerSelectionTimeoutError("offline")):
         result = execute(CallInput(event_id=event, visit_id="v1", text="burning smell"))
+        assert safe_flush() is None
     assert result["log_delivery"] == "pending"
     with connection() as conn:
         assert not conn.execute("SELECT delivered FROM outbox WHERE event_id=%s", (event,)).fetchone()["delivered"]
