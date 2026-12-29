@@ -16,7 +16,7 @@ def seed(reset=False, clear_mongo=True, migrate_schema=True):
     with connection() as conn:
         conn.execute("SELECT pg_advisory_xact_lock(721901)")
         if reset:
-            conn.execute("TRUNCATE review_items, outbox, call_responses, schedule, waiting_list, visits, slots, technicians, customers")
+            conn.execute("TRUNCATE slot_offers, review_items, outbox, call_responses, schedule, waiting_list, visits, slots, technicians, customers")
         if conn.execute("SELECT count(*) AS n FROM customers").fetchone()["n"]:
             return False
         day = datetime.now(ZoneInfo("Asia/Kolkata")).date() + timedelta(days=1)

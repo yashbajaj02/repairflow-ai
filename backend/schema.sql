@@ -24,6 +24,15 @@ CREATE TABLE IF NOT EXISTS waiting_list (
   priority integer NOT NULL UNIQUE, status text NOT NULL DEFAULT 'waiting'
     CHECK (status IN ('waiting','promoted','opted_out'))
 );
+CREATE TABLE IF NOT EXISTS slot_offers (
+  visit_id text PRIMARY KEY REFERENCES visits,
+  waiting_id text NOT NULL REFERENCES waiting_list,
+  slot_id text NOT NULL REFERENCES slots,
+  status text NOT NULL CHECK (status IN ('pending','accepted','rejected','expired')),
+  expires_at timestamptz NOT NULL,
+  decided_at timestamptz
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_pending_offer_per_slot ON slot_offers(slot_id) WHERE status='pending';
 CREATE TABLE IF NOT EXISTS call_responses (
   event_id text PRIMARY KEY, visit_id text NOT NULL REFERENCES visits,
   transcript text NOT NULL, result jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now()

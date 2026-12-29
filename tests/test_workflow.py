@@ -191,7 +191,7 @@ def test_manual_resolution(seeded):
     result = invoke("burning smell", event="review-1")
     assert result["next_step"] == "human_review"
     result = workflow.invoke({"event_id": "resolution-1", "visit_id": "v1", "text": "Customer confirmed safe",
-                              "resolve_id": "review-1", "manual_action": "confirm"})["result"]
+                              "resolve_id": "review-1", "manual_action": "confirm", "customer_consent": True})["result"]
     assert result["next_step"] == "confirmed"
     with connection() as conn:
         assert conn.execute("SELECT resolved_by FROM review_items WHERE event_id='review-1'").fetchone()["resolved_by"] == "resolution-1"

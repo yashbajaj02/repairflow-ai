@@ -2,7 +2,7 @@
 
 Yash Bajaj's Shramii AI/ML internship assignment. RepairFlow simulates customer calls for a fictional appliance repair company. A LangGraph workflow collects responses, validates details, makes scheduling decisions and routes exceptions to a human.
 
-For cloud setup and access controls, see the [Vercel deployment guide](docs/vercel-deployment.md). A live URL will be added after the deployed API and database workflow are verified.
+Open the [public demo](https://repairflow-ai-xi.vercel.app/) with access token **1234**. Each public workspace uses isolated synthetic data and mock extraction. For cloud setup and access controls, see the [Vercel deployment guide](docs/vercel-deployment.md).
 
 ## Run on Linux
 
@@ -51,7 +51,11 @@ The [workflow diagram](docs/workflow.md) shows conditional routing. The calling 
 
 PostgreSQL stores customers, technicians, slots, visits, the schedule, the waiting list and call responses. Its constraints and transaction protect the shared schedule. MongoDB stores flexible transcripts, extracted JSON and decision documents. A PostgreSQL outbox retries MongoDB delivery with stable document IDs. The API reports pending delivery if MongoDB is unavailable.
 
-An explicit cancellation or successful reschedule promotes the first eligible waiting customer into the released slot. Demo waiting customers are assumed available for any slot. An unclear reschedule retains the old slot until a new time is allocated. No answer queues review and never cancels. Opt-out blocks future contact and removes the customer from waiting-list eligibility. Manual review resolutions are recorded as new events.
+An explicit cancellation or successful reschedule creates a 15-minute simulated offer for the first eligible waiting customer. Acceptance confirms the assignment. Decline or expiry releases the slot to the next eligible customer. Expiry is checked when the timetable is opened or a scheduling decision runs. No notifications are sent. An unclear reschedule retains the old slot until a new time is allocated with customer consent. No answer queues review and never cancels. Opt-out blocks future contact and removes the customer from waiting-list eligibility. Manual review resolutions are recorded as new events.
+
+Start at **Welcome**, then use **Guided demo** for cancellation and a later change of availability. The timetable shows available, booked, confirmed and held slots. Human review explains each action and lets the reviewer select an available time.
+
+Existing cloud installations need the additive [slot offers migration](backend/migrations/001_slot_offers.sql) applied with the database administrator role before deploying this version. New local and cloud schemas include the table through the normal setup.
 
 ## Inspect the demo
 

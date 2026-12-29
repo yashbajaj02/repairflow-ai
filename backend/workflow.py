@@ -5,6 +5,9 @@ from langgraph.graph import StateGraph, START, END
 from .agents import extract, safety_intent
 from .retrieval import retrieve, is_question
 
+CALL_OPENING = ("Hello, this is RepairFlow Home Repairs calling about your appliance repair visit. "
+                "Press 1 to confirm, 2 to cancel, or 3 to reschedule. You can also describe your request.")
+
 
 class State(TypedDict, total=False):
     event_id: str
@@ -19,6 +22,8 @@ class State(TypedDict, total=False):
     result: dict
     resolve_id: str
     manual_action: str
+    selected_slot_id: str
+    customer_consent: bool
 
 
 def calling_agent(state: State):

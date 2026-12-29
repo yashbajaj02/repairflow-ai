@@ -15,7 +15,8 @@ from .db import connection, flush_outbox, mongo, mongo_scope_filter, public_scop
 from .seed import seed
 from .queries import SCHEDULE_QUERY, HUMAN_HANDOFF_QUERY
 from .scheduling import existing_event, EventConflict, UnknownVisit
-from .workflow import workflow
+from .workflow import workflow, CALL_OPENING
+from .scheduling import timetable
 from .scenarios import run_all, run_cloud_all
 from .config import (CLOUD_MODE, DEMO_ACCESS_TOKEN, CLOUD_DATABASES_CONFIGURED,
                      POSTGRES_CONFIGURED, MONGO_CONFIGURED, PUBLIC_DEMO_ENABLED, CRON_SECRET)
@@ -65,7 +66,7 @@ if not CLOUD_MODE:
 async def protect_cloud(request: Request, call_next):
     path = request.url.path
     scope = None
-    if CLOUD_MODE and path not in ("/api/health", "/api/session", "/api/public/session", "/api/maintenance/cleanup"):
+    if CLOUD_MODE and path.startswith("/api/") and path not in ("/api/health", "/api/session", "/api/public/session", "/api/maintenance/cleanup"):
         if request.headers.get("content-length", "").isdigit() and int(request.headers["content-length"]) > 16384:
             return JSONResponse({"detail": "Request too large"}, status_code=413)
         if len(DEMO_ACCESS_TOKEN) < 32:
@@ -208,21 +209,30 @@ class CallInput(BaseModel):
     visit_id: str
     text: str = Field(min_length=1, max_length=4000)
     event_id: str = Field(default_factory=lambda: str(uuid4()), min_length=1, max_length=120)
+    selected_slot_id: str | None = Field(default=None, max_length=100)
+    customer_consent: bool = False
 
 
 class Resolution(BaseModel):
     action: Literal["confirm", "cancel", "reschedule", "close"]
     note: str = Field(min_length=1, max_length=4000)
     event_id: str = Field(default_factory=lambda: str(uuid4()), min_length=1, max_length=120)
+    selected_slot_id: str | None = Field(default=None, max_length=100)
+    customer_consent: bool = False
+
+
+def selection_context(payload):
+    return {"selected_slot_id": payload.selected_slot_id, "customer_consent": payload.customer_consent} if payload.selected_slot_id else {}
 
 
 def execute(payload, **extra):
     try:
+        extra = selection_context(payload) | extra
         prior = existing_event(payload.event_id, payload.visit_id, payload.text, extra)
         if prior:
             result = prior
         else:
-            result = workflow.invoke(payload.model_dump() | extra)["result"]
+            result = workflow.invoke(payload.model_dump(exclude={"selected_slot_id", "customer_consent"}) | extra)["result"]
         return deliver(result)
     except EventConflict as exc:
         raise HTTPException(409, str(exc)) from exc
@@ -250,13 +260,14 @@ def stream_call(payload):
     def event(kind, data):
         return "event: " + kind + "\n" + "data: " + json.dumps(data, ensure_ascii=False) + "\n\n"
     try:
-        prior = existing_event(payload.event_id, payload.visit_id, payload.text)
+        context = selection_context(payload)
+        prior = existing_event(payload.event_id, payload.visit_id, payload.text, context)
         if prior:
             yield event("result", deliver(prior))
             return
         yield event("started", {"stage": "calling"})
         result = None
-        for update in workflow.stream(payload.model_dump(), stream_mode="updates"):
+        for update in workflow.stream(payload.model_dump(exclude={"selected_slot_id", "customer_consent"}) | context, stream_mode="updates"):
             for stage, values in update.items():
                 yield event("stage", {"stage": stage})
                 if "result" in values:
@@ -283,10 +294,11 @@ def call_stream(payload: CallInput):
 def overview():
     with connection() as conn:
         counts = conn.execute("""SELECT status,count(*) AS count FROM visits GROUP BY status ORDER BY status""").fetchall()
-        return {"status_counts": counts,
+        return {"opening_message": CALL_OPENING, "status_counts": counts,
                 "visits": conn.execute("SELECT count(*) AS n FROM schedule").fetchone()["n"],
                 "technicians": conn.execute("SELECT * FROM technicians ORDER BY id").fetchall(),
-                "waiting": conn.execute("""SELECT w.*,c.name FROM waiting_list w JOIN customers c ON c.id=w.customer_id ORDER BY priority""").fetchall(),
+                "waiting": conn.execute("""SELECT w.*,c.name,o.status AS offer_status FROM waiting_list w
+                  JOIN customers c ON c.id=w.customer_id LEFT JOIN slot_offers o ON o.waiting_id=w.id ORDER BY priority""").fetchall(),
                 "reviews": conn.execute("SELECT count(*) AS n FROM review_items WHERE resolved_by IS NULL").fetchone()["n"],
                 "customers": conn.execute("""SELECT v.id AS visit_id,c.name,c.opted_out,v.status
                   FROM visits v JOIN customers c ON c.id=v.customer_id ORDER BY v.id""").fetchall()}
@@ -296,6 +308,11 @@ def overview():
 def schedule():
     with connection() as conn:
         return conn.execute(SCHEDULE_QUERY).fetchall()
+
+
+@app.get("/api/timetable")
+def full_timetable():
+    return timetable()
 
 
 @app.get("/api/reviews")
@@ -319,7 +336,10 @@ def resolve(event_id: str, payload: Resolution, background: BackgroundTasks):
     if not row:
         raise HTTPException(404, "Review not found")
     call_input = CallInput(visit_id=row["visit_id"], event_id=payload.event_id, text=payload.note)
-    result = execute(call_input, resolve_id=event_id, manual_action=payload.action)
+    context = selection_context(payload)
+    if payload.action in ("confirm", "cancel"):
+        context["customer_consent"] = payload.customer_consent
+    result = execute(call_input, resolve_id=event_id, manual_action=payload.action, **context)
     background.add_task(safe_flush)
     return result
 

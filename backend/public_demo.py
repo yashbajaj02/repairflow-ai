@@ -11,7 +11,7 @@ from .seed import seed
 PUBLIC_PIN = "1234"
 SESSION_MINUTES = 30
 TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}\Z")
-TABLES = ("review_items", "outbox", "call_responses", "schedule", "waiting_list",
+TABLES = ("slot_offers", "review_items", "outbox", "call_responses", "schedule", "waiting_list",
           "visits", "slots", "technicians", "customers", "usage_limits")
 
 

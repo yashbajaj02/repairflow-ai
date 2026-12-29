@@ -17,3 +17,29 @@ label{display:block;font-weight:650;color:#344d52;margin:8px 0}input,textarea,se
 @media(max-width:720px){.shell{display:block}aside{position:static;width:100%;height:auto;padding:13px}.brand{padding:0 3px 12px}.navlabel,.asidefoot{display:none}nav{flex-direction:row;overflow:auto}nav button{white-space:nowrap;padding:9px}nav svg{width:16px}.topbar{height:auto;min-height:48px;gap:8px;flex-wrap:wrap}.content{padding:22px 14px}.metrics{grid-template-columns:repeat(2,1fr)}.panel{padding:15px}.panelhead{align-items:flex-start;flex-wrap:wrap}.case{flex-wrap:wrap}}
 .gate{max-width:440px;margin:12vh auto}.gate .primary{margin-top:12px}
 .topactions{display:flex;align-items:center;gap:8px}
+/* Reviewer introduction, guided actions and timetable */
+.welcomehero{background:linear-gradient(115deg,#123b40,#236c62);color:#fff;border-radius:18px;padding:clamp(22px,4vw,42px);margin-bottom:20px}
+.welcomehero .eyebrow{color:#a2e5cf}.welcomehero h2{font-size:clamp(25px,3vw,38px);max-width:700px;line-height:1.15;margin:12px 0}
+.welcomehero p{max-width:720px;color:#d9ede7;font-size:16px}.welcomehero .primary{background:#a6e5d0;color:#123b40;border-color:#a6e5d0}
+.heroactions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:14px 0 3px}
+.agentflow,.exploregrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.flowcard,.explore{border:1px solid #d9e7e1;background:#f6faf8;border-radius:12px;padding:15px}
+.flowcard h3{margin:10px 0 3px}.flowcard p{margin:4px 0;color:#526970}
+.stepnumber{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:#d7eee4;color:#195b47;font-weight:750}
+.exploregrid{grid-template-columns:repeat(2,minmax(0,1fr))}.explore{text-align:left;color:#225c4d}.explore small,.messagebubble small,.tablewrap small{display:block;margin-top:4px}
+.explore:hover,.secondary:hover{border-color:#74a99a;background:#edf7f2}
+.messagebubble{background:#eef7f3;border-left:3px solid #3c9479;border-radius:8px;padding:12px 15px;margin:10px 0}
+.messagebubble small{font-size:10px;font-weight:750;letter-spacing:.1em;color:#326b5a}.messagebubble p{margin:5px 0}
+.keyhelp{display:grid;gap:4px;margin:8px 0 18px;color:#526970;font-size:13px}.keyhelp div{display:flex;gap:12px}.keyhelp b{min-width:65px;color:#24594a}
+.timetable{display:grid;gap:16px}.timegroup{border:1px solid #dce6e2;border-radius:12px;padding:15px;background:#fbfdfc}
+.tablewrap{overflow-x:auto}table{border-collapse:collapse;width:100%;text-align:left;font-size:13px}
+th{color:#60756f;font-size:11px;letter-spacing:.04em;text-transform:uppercase}th,td{padding:9px 8px;border-bottom:1px solid #e2ebe6;vertical-align:middle}
+tbody tr:last-child td{border-bottom:0}.compact{padding:6px 9px;font-size:12px}
+.slotpicker{background:#fff;border:1px solid #dce7e1;border-radius:9px;padding:12px;margin:10px 0}
+.checkline{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:550}.checkline input{width:auto;margin:0}
+.tip{display:inline-grid;place-items:center;width:16px;height:16px;border:1px solid #8aa69c;border-radius:50%;font-size:11px;color:#42695d;cursor:help;vertical-align:middle}
+.mutedtext{color:#60746f}.pill.held,.pill.pending,.pill.reschedule_needed{background:#fff0d8;color:#835314}
+@media(max-width:850px){.agentflow,.exploregrid{grid-template-columns:1fr}.timegroup{padding:10px}}
+.legend{display:flex;gap:9px 16px;flex-wrap:wrap;margin:0 0 16px;color:#586e67;font-size:12px}
+.legend span{display:inline-flex;align-items:center;gap:5px}
+.pill.rejected,.pill.expired,.pill.cancelled{background:#e9edef;color:#52656c}
